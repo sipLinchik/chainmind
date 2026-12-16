@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["programs/chainmind", "programs/mock-dex"]
+
+[workspace.dependencies]
+pinocchio = { version = "=0.12.0", features = ["cpi"] }
+pinocchio-system = "=0.7.1"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+opt-level = 3

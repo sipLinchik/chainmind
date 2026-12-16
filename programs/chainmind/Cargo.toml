@@ -1,0 +1,18 @@
+[package]
+name = "chainmind"
+version = "0.1.0"
+edition = "2021"
+description = "Chainmind: AI agents with their minds onchain. Immutable agent rules, non-withdrawable agent bank."
+license = "Apache-2.0"
+repository = "https://github.com/sipLinchik/chainmind"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+pinocchio = { workspace = true }
+pinocchio-system = { workspace = true }
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ['cfg(target_os, values("solana"))']

@@ -1,0 +1,17 @@
+[package]
+name = "mock-dex"
+version = "0.1.0"
+edition = "2021"
+description = "TEST ONLY: scriptable fake DEX used by the test suite to emulate honest and malicious swap routes. Never deployed."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+pinocchio = { workspace = true }
+pinocchio-system = { workspace = true }
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ['cfg(target_os, values("solana"))']

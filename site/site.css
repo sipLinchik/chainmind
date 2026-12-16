@@ -77,3 +77,4 @@ section { padding-top: 34px; padding-bottom: 34px; }
   .nav .btn { padding: 6px 10px; font-size: 14px; min-height: 36px; }
   .right { gap: 6px; }
 }
+.foot a { display: inline-flex; align-items: center; min-height: 24px; }

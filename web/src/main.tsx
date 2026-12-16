@@ -1,17 +1,25 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, NavLink, Route, Routes, useParams } from 'react-router-dom';
 import './styles.css';
 import { AuthProvider, useAuth } from './auth';
 import { api, short, setCluster } from './api';
 import { usePoll, XIcon, Err } from './ui';
 import Home from './pages/Home';
 
+// A tab opened before a release asks for page chunks that no longer exist: reload once to the new build.
+window.addEventListener('vite:preloadError', e => {
+  if (sessionStorage.getItem('cm_chunk_reload')) return;
+  sessionStorage.setItem('cm_chunk_reload', '1'); e.preventDefault(); location.reload();
+});
+window.addEventListener('load', () => setTimeout(() => sessionStorage.removeItem('cm_chunk_reload'), 10_000));
 const Create = lazy(() => import('./pages/Create'));
 const Agent = lazy(() => import('./pages/Agent'));
 const Portfolio = lazy(() => import('./pages/Portfolio'));
 const Copy = lazy(() => import('./pages/Copy'));
 const Admin = lazy(() => import('./pages/Admin'));
+// a new agent id is a new page: no modal or form state carried over from the previous agent
+function AgentById() { const { id } = useParams(); return <Agent key={id} />; }
 
 function Header() {
   const { me, login, logout, error, mode, linkX } = useAuth();
@@ -56,7 +64,7 @@ function App() {
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/create" element={<Create />} />
-              <Route path="/agent/:id" element={<Agent />} />
+              <Route path="/agent/:id" element={<AgentById />} />
               <Route path="/portfolio" element={<Portfolio />} />
               <Route path="/copy" element={<Copy />} />
               <Route path="/admin" element={<Admin />} />

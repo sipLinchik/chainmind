@@ -274,3 +274,12 @@ test('agents: creation needs a signed-in user, creator = login wallet, platform 
   assert.equal(mine.json().agents.length, 1);
   await app.close();
 });
+
+test('admin alerts: the cooldown survives a restart (no Telegram spam after each deploy)', async () => {
+
+  const { alertAdmin } = await import('../src/platform/usage.ts');
+  const db = openDb(':memory:');
+  db.prepare('INSERT INTO alerts (ts, level, key, message) VALUES (?,?,?,?)').run(Date.now() - 60_000, 'warn', 'low_treasury', 'sent before the restart');
+  assert.equal(await alertAdmin(db, 'low_treasury', 'again', 'warn', 6 * 3_600_000), false);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM alerts WHERE key = 'low_treasury'").get() as { n: number }).n, 1);
+});

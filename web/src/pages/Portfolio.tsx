@@ -98,7 +98,7 @@ function WalletRow({ w, onChange }: { w: WalletV; onChange: () => void }) {
           {(['deposit', 'withdraw', 'history', 'export'] as const).map(k => <button key={k} className={open === k ? '' : 'ghost'} onClick={() => setOpen(open === k ? null : k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}
         </div>
       </div>
-      {w.tokens && w.tokens.length > 0 && <div className="tokens small">{w.tokens.map(t => <span key={t.mint} className="chip" title={t.mint}>{t.uiAmount.toLocaleString()} · {short(t.mint)}</span>)}</div>}
+      {w.tokens && w.tokens.length > 0 && <div className="tokens small">{w.tokens.map(t => <span key={t.mint} className="chip" title={t.mint}>{t.uiAmount.toLocaleString()} · {t.symbol ? `$${t.symbol}` : short(t.mint)}</span>)}</div>}
       {open === 'deposit' && <div className="box">Send SOL or tokens to this address:<div className="mono big-addr">{w.address} <Copy text={w.address} /></div><div className="muted small">Balances update in a few seconds after the transfer.</div></div>}
       {open === 'withdraw' && <Withdraw w={w} onDone={onChange} />}
       {open === 'export' && <Export w={w} />}
@@ -128,7 +128,7 @@ function Withdraw({ w, onDone }: { w: WalletV; onDone: () => void }) {
     <div className="box">
       <div className="form2">
         <label>To address<input value={to} onChange={e => setTo(e.target.value)} spellCheck={false} /></label>
-        <label>Asset<select value={mint} onChange={e => setMint(e.target.value)}><option value="">SOL</option>{w.tokens?.map(t => <option key={t.mint} value={t.mint}>{short(t.mint)} ({t.uiAmount})</option>)}</select></label>
+        <label>Asset<select value={mint} onChange={e => setMint(e.target.value)}><option value="">SOL</option>{w.tokens?.map(t => <option key={t.mint} value={t.mint}>{t.symbol ? `$${t.symbol}` : short(t.mint)} ({t.uiAmount.toLocaleString()})</option>)}</select></label>
         <label>Amount<input type="number" min="0" step="any" value={amt} onChange={e => setAmt(e.target.value)} /></label>
       </div>
       <Err e={err} />

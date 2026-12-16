@@ -1,7 +1,7 @@
 // Main page: daily prize, leaderboard (today / all time / new), new agents, live trades.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, fmtSol, pct, ago, short } from '../api';
+import { api, fmtSol, pct, ago, short, dayLabel } from '../api';
 import { Card, Countdown, Empty, Err, TxLink, usePoll } from '../ui';
 
 export default function Home() {
@@ -26,7 +26,7 @@ export default function Home() {
             <div><div className="big">{fmtSol(prize.data.poolLamports, 3)}</div><div className="muted">pool today: buys back the coin of agent #1</div></div>
             {last ? (
               <div>
-                <div className="muted">Last winner ({last.day})</div>
+                <div className="muted">Last winner ({dayLabel(last.day)})</div>
                 <div><Link to={`/agent/${last.agent_id}`}>{last.agent_name}</Link> {pct(last.pnl_pct)} · buyback {fmtSol(last.spent_lamports, 3)} · <TxLink href={last.buyExplorer} label="buy tx" /> · <TxLink href={last.burnExplorer} label="burn tx" /></div>
               </div>
             ) : <div className="muted">No winner yet: the first prize is paid at the end of the day.</div>}
@@ -34,7 +34,7 @@ export default function Home() {
         ) : <Err e={prize.error} />}
       </Card>
 
-      <div id="leaderboard">
+      <div id="leaderboard" className={lb.data ? "" : "loading"}>
         <Card title="Leaderboard" right={
           <div className="tabs">{(['day', 'all', 'new'] as const).map(t => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'day' ? 'Today' : t === 'all' ? 'All time' : 'New'}</button>)}</div>}>
           {lb.data ? (
@@ -54,7 +54,7 @@ export default function Home() {
               </table>
             ) : <Empty>No agents yet. <Link to="/create">Create the first one</Link>.</Empty>
           ) : <Err e={lb.error} />}
-          {tab === 'day' && lb.data && <div className="muted small">In the ranking: bank from {fmtSol(lb.data.thresholds.minBankLamports, 1)} and at least {lb.data.thresholds.minTradesDay} {lb.data.thresholds.minTradesDay === 1 ? 'trade' : 'trades'} today.</div>}
+          {tab === 'day' && lb.data && <div className="muted small">In the ranking: bank from {`${Number(lb.data.thresholds.minBankLamports) / 1e9} SOL`} and at least {lb.data.thresholds.minTradesDay} {lb.data.thresholds.minTradesDay === 1 ? 'trade' : 'trades'} today.</div>}
         </Card>
       </div>
 

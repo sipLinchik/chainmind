@@ -254,3 +254,20 @@ test('no route for a long time: written off with an honest reason, not "take pro
   assert.equal(d.action, 'sell');
   assert.match(d.reason, /No route to sell after 20 checks: written off\. PnL -0\.1000 SOL/);
 });
+
+test('no Jupiter sell route for a pump.fun curve coin: valued on the curve (paper without the real-SOL cap), never written off at 0', async () => {
+  const { config } = await import('../src/config.ts');
+  const { PaperTrader, quoteValue, curve } = await import('../src/engine/trader.ts');
+  const realFetch = globalThis.fetch; const realCurve = curve.sellValue; const realKey = config.jupiterKey;
+  (config as { jupiterKey: string }).jupiterKey = 'test';
+  globalThis.fetch = (async () => new Response('{"error":"No routes found"}', { status: 400 })) as typeof fetch;
+  const seen: (boolean | undefined)[] = [];
+  curve.sellValue = async (_m: string, q: bigint, o: { capByRealReserves?: boolean } = {}) => { seen.push(o.capByRealReserves); return q / 1000n; };
+  try {
+    const db = openDb(':memory:');
+    const t = new PaperTrader(db, async () => 0n);
+    assert.equal(await t.value({} as AgentRow, 'CurveMintNoJupRoute1111111111111111111111111', 9_000_000n, 500), 9_000n);
+    assert.equal(await quoteValue('CurveMintNoJupRoute2222222222222222222222222', 5_000_000n, 500, 'live'), 5_000n);
+    assert.deepEqual(seen, [false, true]); // paper: virtual-reserve value; live: capped by the SOL the curve really holds
+  } finally { globalThis.fetch = realFetch; curve.sellValue = realCurve; (config as { jupiterKey: string }).jupiterKey = realKey; }
+});

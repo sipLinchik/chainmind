@@ -70,4 +70,13 @@ nav { display: flex; gap: 14px; flex-wrap: wrap; } nav a { color: var(--muted); 
 .card-h h2 { font-size: 16px; margin: 0; }
 .wrap { min-height: calc(100vh - 60px); }
 .grid-home > section.card { min-height: 132px; }
-#leaderboard .card { min-height: 520px; }
+#leaderboard.loading .card { min-height: 520px; }
+/* phone: readable key/value blocks, whole short addresses, tap targets >= 24 px */
+.mono.nowrap, .addr-short { word-break: normal; white-space: nowrap; }
+button.link { min-height: 24px; }
+@media (max-width: 760px) {
+  nav a { display: inline-flex; align-items: center; min-height: 32px; }
+  .kv { grid-template-columns: minmax(96px, 38%) minmax(0, 1fr); }
+  .kv > b, .kv > div { overflow-wrap: anywhere; word-break: normal; }
+}
+.txlink { display: inline-block; min-width: 24px; min-height: 24px; line-height: 24px; text-align: center; }

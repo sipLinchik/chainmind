@@ -5,11 +5,11 @@ import { short } from './api';
 
 export function TxLink({ href, label }: { href?: string | null; label?: string }) {
   if (!href) return <span className="muted">-</span>;
-  return <a href={href} target="_blank" rel="noreferrer">{label ?? 'tx'}</a>;
+  return <a className="txlink" href={href} target="_blank" rel="noreferrer">{label ?? 'tx'}</a>;
 }
 export function Addr({ a, href }: { a?: string | null; href?: string | null }) {
   if (!a) return <span className="muted">-</span>;
-  return <span className="mono" title={a}>{href ? <a href={href} target="_blank" rel="noreferrer">{short(a)}</a> : short(a)} <Copy text={a} /></span>;
+  return <span className="mono nowrap" title={a}>{href ? <a href={href} target="_blank" rel="noreferrer">{short(a)}</a> : short(a)} <Copy text={a} /></span>;
 }
 export function Copy({ text, label = 'copy' }: { text: string; label?: string }) {
   const [ok, setOk] = useState(false);

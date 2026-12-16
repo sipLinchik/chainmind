@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtSol, short } from './api';
 import { usePoll } from './ui';
 
-export interface WalletV { id: string; address: string; label: string; solLamports: number | null; tokens: { mint: string; uiAmount: number; amount: string; decimals: number }[] | null }
+export interface WalletV { id: string; address: string; label: string; solLamports: number | null; tokens: { mint: string; uiAmount: number; amount: string; decimals: number; symbol?: string | null }[] | null }
 
 export function useWallets(enabled: boolean) {
   return usePoll<{ wallets: WalletV[] }>(() => (enabled ? api('/v1/portfolio') : Promise.resolve({ wallets: [] })), 0, [enabled]);

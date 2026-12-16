@@ -11,7 +11,10 @@ import { HttpError } from '../services/agents.ts';
 
 export interface WalletRow { id: string; user_id: string; address: string; label: string; enc_secret: string; origin: string; archived: number; created_at: number }
 export const MAX_WALLETS = 20;
-const FEE_RESERVE = 10_000n; // lamports kept for the tx fee on "max" SOL withdrawals
+// Exact fee of a SOL withdrawal tx (transferSol: 1 signature, cuLimit 10_000 at 20_000 micro-lamports):
+// "max" must leave exactly 0, any remainder below rent-exempt minimum makes the tx fail.
+export const WITHDRAW_FEE = 5_000n + 200n;
+const RENT_MIN = 890_880n; // rent-exempt minimum of a system account (0 data)
 
 export function walletsOf(db: DB, userId: string): WalletRow[] {
   return db.prepare('SELECT * FROM wallets WHERE user_id = ? AND archived = 0 ORDER BY created_at').all(userId) as unknown as WalletRow[];
@@ -87,8 +90,11 @@ export async function withdraw(db: DB, userId: string, walletId: string, body: {
   try {
     if (!body.mint) {
       const bal = BigInt(await solBalance(w.address));
-      amount = body.amount === 'max' ? bal - FEE_RESERVE : BigInt(body.amount);
-      if (amount <= 0n || amount + 5_000n > bal) throw new HttpError(400, 'not enough SOL (keep ~0.00001 SOL for the network fee)');
+      amount = body.amount === 'max' ? bal - WITHDRAW_FEE : BigInt(body.amount);
+      if (amount <= 0n || amount + WITHDRAW_FEE > bal) throw new HttpError(400, 'not enough SOL (keep ~0.0000052 SOL for the network fee)');
+      const left = bal - amount - WITHDRAW_FEE;
+      if (left > 0n && left < RENT_MIN) throw new HttpError(400, `leave at least ${Number(RENT_MIN) / 1e9} SOL in the wallet or use "Withdraw all"`);
+      if (amount < RENT_MIN && BigInt(await solBalance(body.to)) === 0n) throw new HttpError(400, `the destination is an empty account: send at least ${Number(RENT_MIN) / 1e9} SOL`);
       tx = await transferSol(kp, body.to, amount);
     } else {
       const bals = await tokenBalances(w.address);
@@ -110,7 +116,12 @@ export async function withdraw(db: DB, userId: string, walletId: string, body: {
 /** Platform actions + on-chain signatures (deposits from anywhere show up here). */
 export async function walletHistory(db: DB, userId: string, walletId: string, limit = 50) {
   const w = mustWallet(db, userId, walletId);
-  const events = db.prepare('SELECT ts, kind, amount_lamports, mint, token_amount, counterparty, tx, status, note FROM wallet_events WHERE wallet_id = ? ORDER BY id DESC LIMIT ?').all(w.id, limit) as { tx: string | null }[];
+  const own = db.prepare('SELECT ts, kind, amount_lamports, mint, token_amount, counterparty, tx, status, note FROM wallet_events WHERE wallet_id = ? ORDER BY id DESC LIMIT ?').all(w.id, limit) as { ts: number; tx: string | null }[];
+  // copied trades of this wallet belong to its history too
+  const copies = db.prepare(`SELECT ct.ts, 'copy_' || ct.side AS kind, ct.lamports AS amount_lamports, ct.mint, ct.qty AS token_amount, NULL AS counterparty, ct.tx, ct.status,
+      'copy of ' || COALESCE(a.name, ct.agent_id) || ' · ' || COALESCE(ct.symbol, substr(ct.mint, 1, 4)) || ' · ' || ct.mode || CASE WHEN ct.fee_lamports > 0 THEN ' · fee ' || printf('%.9f', ct.fee_lamports / 1e9) || ' SOL' ELSE '' END AS note
+    FROM copy_trades ct LEFT JOIN agents a ON a.id = ct.agent_id WHERE ct.wallet_id = ? ORDER BY ct.id DESC LIMIT ?`).all(w.id, limit) as { ts: number; tx: string | null }[];
+  const events = [...own, ...copies].sort((x, y) => y.ts - x.ts).slice(0, limit);
   const known = new Set(events.map(e => e.tx).filter(Boolean));
   let chain: { signature: string; blockTime?: number | null; err: unknown }[] = [];
   try { chain = await conn().getSignaturesForAddress(new PublicKey(w.address), { limit }); } catch { /* rpc down: platform log only */ }

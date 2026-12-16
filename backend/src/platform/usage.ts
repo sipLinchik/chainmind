@@ -30,7 +30,9 @@ const lastSent = new Map<string, number>();
  */
 export async function alertAdmin(db: DB, key: string, message: string, level: 'warn' | 'error' | 'info' = 'warn', cooldownMs = 3_600_000): Promise<boolean> {
   const now = Date.now();
-  if ((lastSent.get(key) ?? 0) > now - cooldownMs) return false;
+  // cooldown survives restarts (each deploy used to re-send every open alert)
+  const last = Math.max(lastSent.get(key) ?? 0, Number((db.prepare('SELECT MAX(ts) t FROM alerts WHERE key = ?').get(key) as { t: number | null }).t ?? 0));
+  if (last > now - cooldownMs) return false;
   lastSent.set(key, now);
   const r = db.prepare('INSERT INTO alerts (ts, level, key, message) VALUES (?,?,?,?)').run(now, level, key, message.slice(0, 1000));
   const token = (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();

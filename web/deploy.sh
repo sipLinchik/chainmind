@@ -13,4 +13,6 @@ fi
 npm run build >/dev/null
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 tar -C dist -czf - . | $SSH "mkdir -p /opt/chainmind/web/releases/$TS && tar -xzf - -C /opt/chainmind/web/releases/$TS && chmod -R a+rX /opt/chainmind/web/releases/$TS"
+# keep the previous build's hashed chunks: tabs opened before the release still load their pages
+$SSH "set -e; cd /opt/chainmind/web; [ -f CURRENT ] && cp -rn releases/\$(cat CURRENT)/assets/. releases/$TS/assets/ 2>/dev/null || true"
 $SSH "set -e; cd /opt/chainmind/web; [ -f CURRENT ] && cp CURRENT PREVIOUS || true; echo $TS > CURRENT; ln -sfn releases/$TS current.new && mv -T current.new current; chown -R deploy:deploy /opt/chainmind/web; echo deployed web $TS"

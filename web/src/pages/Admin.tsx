@@ -3,7 +3,7 @@
 // monitoring (service wallets, API/AI spend, errors, alerts); treasury & jobs; action journal.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, session, fmtSol, ago, short } from '../api';
+import { api, session, fmtSol, fmtSolFine, ago, short } from '../api';
 import { Addr, Card, Empty, Err, Ok, usePoll } from '../ui';
 
 const A = <T = any,>(path: string, body?: unknown, method?: string) => api<T>(path, { admin: true, body, method });
@@ -36,7 +36,7 @@ function Login({ onOk }: { onOk: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   async function go(e: React.FormEvent) {
     e.preventDefault(); setErr(null);
-    try { const r = await api<{ token: string }>('/v1/admin/login', { body: { password: pw } }); session.setAdmin(r.token); onOk(); }
+    try { const r = await api<{ token: string }>('/v1/admin/login', { body: { password: pw }, admin: true }); session.setAdmin(r.token); onOk(); }
     catch (x) { setErr((x as Error).message); }
   }
   return <Card title="Admin login"><form onSubmit={go} className="stack narrow"><input type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} placeholder="Password" /><Err e={err} /><button disabled={!pw}>Log in</button></form></Card>;
@@ -210,13 +210,13 @@ function TreasuryTab() {
   return (
     <div className="stack">
       <Card title="Treasury">
-        <div className="kv"><span>Treasury wallet</span><b><Addr a={d.data?.treasury} /></b><span>Platform token burn bucket</span><b>{fmtSol(d.data?.buckets.platformBurn)}</b><span>Daily prize pool</span><b>{fmtSol(d.data?.buckets.prize)}</b></div>
+        <div className="kv"><span>Treasury wallet</span><b><Addr a={d.data?.treasury} /></b><span>Platform token burn bucket</span><b>{fmtSolFine(d.data?.buckets.platformBurn)}</b><span>Daily prize pool</span><b>{fmtSolFine(d.data?.buckets.prize)}</b></div>
         <div className="row">{['economy', 'snapshot', 'prize', 'platform-burn'].map(j => <button key={j} className="ghost" onClick={() => void run(j)}>Run {j}</button>)}</div>
         {out && <pre className="pre">{JSON.stringify(out, null, 2)}</pre>}
       </Card>
       <Card title="Ledger">
         {d.data?.entries?.length ? <table className="tbl small"><thead><tr><th>When</th><th>Kind</th><th>Bucket</th><th>SOL</th><th>Note</th></tr></thead>
-          <tbody>{d.data.entries.map((e: any) => <tr key={e.id}><td>{ago(e.ts)}</td><td>{e.kind}</td><td>{e.bucket}</td><td className={e.lamports >= 0 ? 'pos' : 'neg'}>{fmtSol(e.lamports)}</td><td className="muted">{e.note}</td></tr>)}</tbody></table> : <Empty>No entries yet.</Empty>}
+          <tbody>{d.data.entries.map((e: any) => <tr key={e.id}><td>{ago(e.ts)}</td><td>{e.kind}</td><td>{e.bucket}</td><td className={e.lamports >= 0 ? 'pos' : 'neg'}>{fmtSolFine(e.lamports)}</td><td className="muted">{e.note}</td></tr>)}</tbody></table> : <Empty>No entries yet.</Empty>}
       </Card>
     </div>
   );

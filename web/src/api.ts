@@ -27,7 +27,8 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   let j: any = null;
   try { j = text ? JSON.parse(text) : null; } catch { /* non-json */ }
   if (!r.ok) {
-    if (r.status === 401 && !opts.admin && token) session.set(null);
+    // only an expired user session logs the user out (a wrong admin password is a 401 too)
+    if (r.status === 401 && !opts.admin && token && !path.startsWith('/v1/admin/') && !path.startsWith('/v1/auth/')) session.set(null);
     throw new ApiError(r.status, j?.error ?? `request failed (${r.status})`);
   }
   return j as T;
@@ -39,6 +40,12 @@ export const txUrl = (sig: string) => `https://solscan.io/tx/${sig}${cluster ===
 export const addrUrl = (a: string) => `https://solscan.io/account/${a}${cluster === 'devnet' ? '?cluster=devnet' : ''}`;
 export const SOL = 1_000_000_000;
 export const fmtSol = (l: number | string | null | undefined, d = 4) => (l == null ? '-' : `${(Number(l) / SOL).toFixed(d)} SOL`);
+/** Small amounts keep their real digits (0.00003997 SOL instead of 0.0000 SOL). */
+export const fmtSolFine = (l: number | string | null | undefined) => {
+  if (l == null) return '-';
+  const v = Number(l) / SOL;
+  return v !== 0 && Math.abs(v) < 0.001 ? `${v.toFixed(9).replace(/0+$/, '')} SOL` : `${v.toFixed(4)} SOL`;
+};
 export const toLamports = (sol: string | number) => Math.round(Number(sol) * SOL);
 export const short = (a?: string | null, n = 4) => (a ? `${a.slice(0, n)}..${a.slice(-n)}` : '-');
 export const ago = (ts: number) => {
@@ -49,3 +56,11 @@ export const ago = (ts: number) => {
   return `${Math.floor(s / 86400)}d ago`;
 };
 export const pct = (n: number | null | undefined) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`);
+
+/** Prize period key ("2026-12-16" or "2026-12-16T17h") as a readable UTC label. */
+export const dayLabel = (d: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2})h)?$/.exec(d ?? '');
+  if (!m) return d;
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
+  return `${mon} ${Number(m[3])}${m[4] ? `, ${m[4]}:00 UTC` : ''}`;
+};

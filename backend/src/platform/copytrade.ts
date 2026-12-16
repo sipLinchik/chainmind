@@ -13,7 +13,7 @@ import { HttpError } from '../services/agents.ts';
 import { config } from '../config.ts';
 import * as jup from '../data/jupiter.ts';
 import { buyToken, sellToken, solBalance, tokenBalanceOf, transferSol } from '../chain/wallet.ts';
-import { isNoRoute } from '../engine/trader.ts';
+import { isNoRoute, curve } from '../engine/trader.ts';
 import { treasuryAddress } from './treasury.ts';
 import { alertAdmin } from './usage.ts';
 
@@ -34,7 +34,12 @@ export const paperExec: CopyExec = {
   async buy(_w, mint, lamports, slip) { const q = await jup.quote(jup.SOL_MINT, mint, lamports, slip); return { qty: BigInt(q.outAmount), tx: null }; },
   async sell(_w, mint, qty, slip) {
     try { const q = await jup.quote(mint, jup.SOL_MINT, qty, slip); return { lamports: BigInt(q.outAmount), tx: null }; }
-    catch (e) { if (isNoRoute(e)) return { lamports: 0n, tx: null }; throw e; }
+    catch (e) {
+      if (!isNoRoute(e)) throw e;
+      // same paper rule as the agent: a coin still on the pump.fun curve is valued on the curve
+      const c = await curve.sellValue(mint, qty, { capByRealReserves: false }).catch(() => null);
+      return { lamports: c ?? 0n, tx: null };
+    }
   },
   async chargeFee() { return null; },
 };
@@ -80,6 +85,10 @@ export async function startCopy(db: DB, userId: string, inp: { agentId: string; 
   if (same) throw new HttpError(409, 'you already copy this agent: stop it first to change the settings');
   const tier = await tierFor(db, userId);
   if (!canCopyMore(tier, act.length)) throw new HttpError(403, `your tier (${tier.name}) allows copying ${tier.copyAgents} agent${tier.copyAgents === 1 ? '' : 's'} at once`);
+  if (config.executionMode === 'live') {
+    const bal = BigInt(await solBalance(w.address).catch(() => 0));
+    if (bal < BigInt(inp.perTradeLamports) + FEE_RESERVE) throw new HttpError(400, `top up the wallet first: it has ${Number(bal) / 1e9} SOL, one copied trade needs ${(inp.perTradeLamports + Number(FEE_RESERVE)) / 1e9} SOL`);
+  }
   const id = randomUUID().replace(/-/g, '').slice(0, 16);
   db.prepare("INSERT INTO copies (id, user_id, agent_id, wallet_id, per_trade_lamports, total_limit_lamports, status, created_at) VALUES (?,?,?,?,?,?,'active',?)")
     .run(id, userId, a.id, w.id, inp.perTradeLamports, inp.totalLimitLamports, Date.now());

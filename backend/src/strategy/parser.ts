@@ -44,7 +44,7 @@ const METRIC_PATTERNS: MetricPattern[] = [
   { metric: 'dev_launches', kw: String.raw`dev\w*\s+(?:has\s+)?(?:launched|created|launches)|дев\w*\s+(?:запуск\w*|создал\w*)` },
   { metric: 'liquidity_usd', kw: String.raw`liquidity|liq\b|ликвидн\w*` },
   { metric: 'mcap_usd', kw: String.raw`market\s*cap\w*|mcap|marketcap|mc\b|капитализац\w*|маркет\s*кап\w*` },
-  { metric: 'holders', kw: String.raw`holders?\b|холдер\w*|держател\w*` },
+  { metric: 'holders', kw: String.raw`(?<!top[\s-]?10\s{1,3})(?<!топ[\s-]?10\s{1,3})(?:holders?\b|холдер\w*|держател\w*)` },
   { metric: 'caller_followers', kw: String.raw`followers|подписчик\w*` },
   { metric: 'organic_score', kw: String.raw`organic\s+score` },
   { metric: 'bonding_progress_pct', kw: String.raw`bonding(?:\s+curve)?(?:\s+progress)?|кривой|прогресс\w*`, percent: true },
@@ -114,6 +114,8 @@ export function parseStrategy(text: string): Draft {
   for (const clause of splitClauses(src)) {
     let matched = false;
     const c = clause;
+    const used: number[] = []; // numbers of this clause that ended up in a rule
+    const use = (...v: number[]) => { used.push(...v); };
 
     for (const t of UNSUPPORTED_TOPICS) {
       if (t.re.test(c)) { d.unsupported.push({ text: c, reason: t.reason, replacement: t.replacement }); matched = true; break; }
@@ -124,6 +126,7 @@ export function parseStrategy(text: string): Draft {
     const take = (metric: string, op: Op, value: number) => {
       d.filters = d.filters.filter(f => !(f.metric === metric && f.op === op));
       d.filters.push({ metric, op, value });
+      used.push(value);
       matched = true;
     };
     for (const p of METRIC_PATTERNS) {
@@ -131,26 +134,26 @@ export function parseStrategy(text: string): Draft {
       const b = a ? null : new RegExp(String.raw`(${LT}|${GT})\s*\$?${NUM}\s*(%|percent|процент\w*)?\s*(?:of\s+)?(?:the\s+)?(?:supply\s+)?(?:${p.kw})`, 'i').exec(c);
       const m = a || b;
       if (!m) continue;
-      take(p.metric, opOf(m[1]), num(m[2], m[3]));
+      take(p.metric, opOf(m[1]), num(m[2], m[3])); use(parseFloat(m[2].replace(',', '.')));
     }
     // volume
     {
-      const m = new RegExp(String.raw`(?:volume|vol\b|объ[её]м\w*)[^\d<>≤≥]{0,25}?(${LT}|${GT})\s*\$?${NUM}`, 'i').exec(c);
+      const m = new RegExp(String.raw`(?:volume|vol\b|объ[её]м\w*)(?:\s*(?:in|over|for|за|на)?\s*(?:the\s+)?(?:last\s+|последн\w*\s+)?(?:5\s*m(?:in)?|1\s*h|24\s*h)\b)?[^\d<>≤≥]{0,25}?(${LT}|${GT})\s*\$?${NUM}`, 'i').exec(c);
       if (m) take(volumeMetric(c), opOf(m[1]), num(m[2], m[3]));
     }
     // token age
     {
       const m = /(younger than|newer than|not older than|less than|under|не старше|моложе|младше|менее|меньше)\s*(\d+(?:[.,]\d+)?)\s*(min(?:ute)?s?|m\b|h(?:ours?|rs?)?\b|мин\w*|час\w*|ч\b)/i.exec(c);
-      if (m && !/account|акк|followers|подписчик/i.test(c)) take('token_age_min', 'lte', timeToMin(num(m[2]), m[3]));
+      if (m && !/account|акк|followers|подписчик/i.test(c)) { take('token_age_min', 'lte', timeToMin(num(m[2]), m[3])); use(num(m[2])); }
       const m2 = /(older than|at least|старше|не моложе)\s*(\d+(?:[.,]\d+)?)\s*(min(?:ute)?s?|m\b|h(?:ours?|rs?)?\b|мин\w*|час\w*|ч\b)/i.exec(c);
-      if (m2 && !/account|акк/i.test(c)) take('token_age_min', 'gte', timeToMin(num(m2[2]), m2[3]));
+      if (m2 && !/account|акк/i.test(c)) { take('token_age_min', 'gte', timeToMin(num(m2[2]), m2[3])); use(num(m2[2])); }
     }
     // caller account age
     {
       const m = /(account|аккаунт\w*|акк\w*)[^.]{0,30}?(older than|at least|старше|не моложе)\s*(an?|one|a single|одного|\d+(?:[.,]\d+)?)?\s*(years?|yrs?|months?|weeks?|days?|год\w*|лет|месяц\w*|недел\w*|дн\w*|день)/i.exec(c);
       if (m) {
         const n = !m[3] || /^(an?|one|a single|одного)$/i.test(m[3]) ? 1 : num(m[3]);
-        take('caller_account_age_days', 'gte', timeToDays(n, m[4]));
+        take('caller_account_age_days', 'gte', timeToDays(n, m[4])); use(n);
       }
     }
     // linked wallets
@@ -173,35 +176,35 @@ export function parseStrategy(text: string): Draft {
     {
       const pct = /(\d+(?:[.,]\d+)?)\s*%\s*(?:of\s+(?:the\s+|my\s+)?(?:bank|balance|portfolio|bankroll)|от\s+(?:банка|баланса|депо\w*)|банка|баланса)/i.exec(c);
       const sol = /(\d+(?:[.,]\d+)?)\s*sol\b/i.exec(c);
-      if (pct) { d.sizing = { type: 'pct_bank', pct: num(pct[1]) }; matched = true; }
+      if (pct) { d.sizing = { type: 'pct_bank', pct: num(pct[1]) }; use(num(pct[1])); matched = true; }
       else if (sol && /per trade|each|every|bet|size|stake|buy (with|for)|position|ape|enter|entry|ставь|ставк\w*|сделк\w*|позици\w*|входи|заход\w*|покупай|на вход/i.test(c)) {
-        d.sizing = { type: 'fixed_sol', sol: num(sol[1]) }; matched = true;
+        d.sizing = { type: 'fixed_sol', sol: num(sol[1]) }; use(num(sol[1])); matched = true;
       }
     }
     // take profit / stop / trailing / hold
     {
       const tp = /(take[\s-]?profit|\btp\b|тейк[\s-]?профит\w*|тейк\w*|фикс\w*(?:\s+прибыл\w*)?|sell (?:at|on|when)|exit (?:at|on)|продава\w* (?:при|на)|продай (?:при|на)|выход\w* (?:при|на))\s*(?:at|on|на|при)?\s*\+?(\d+(?:[.,]\d+)?)\s*(%|x|х|икс)/i.exec(c);
-      if (tp) { const v = num(tp[2]); d.exit.takeProfitPct = /x|х|икс/i.test(tp[3]) ? Math.round((v - 1) * 100) : v; matched = true; }
+      if (tp) { const v = num(tp[2]); d.exit.takeProfitPct = /x|х|икс/i.test(tp[3]) ? Math.round((v - 1) * 100) : v; use(v); matched = true; }
       else {
         const x = /(\d+(?:[.,]\d+)?)\s*(x|х)\b/i.exec(c);
-        if (x && /sell|take|exit|продав|продай|фикс|выход|тейк/i.test(c)) { d.exit.takeProfitPct = Math.round((num(x[1]) - 1) * 100); matched = true; }
+        if (x && /sell|take|exit|продав|продай|фикс|выход|тейк/i.test(c)) { d.exit.takeProfitPct = Math.round((num(x[1]) - 1) * 100); use(num(x[1])); matched = true; }
       }
       const sl = /(stop[\s-]?loss|\bsl\b|\bstop\b|cut (?:losses|loss) (?:at)?|стоп[\s-]?лосс\w*|стоп\w*|режь убыт\w*|убыт\w*)\s*(?:at|on|на|при|в)?\s*-?(\d+(?:[.,]\d+)?)\s*%/i.exec(c);
-      if (sl) { d.exit.stopLossPct = num(sl[2]); matched = true; }
+      if (sl) { d.exit.stopLossPct = num(sl[2]); use(num(sl[2])); matched = true; }
       const tr = /(trailing(?:\s+stop)?|трейлинг\w*(?:\s+стоп\w*)?)\s*(?:of|в|на)?\s*(\d+(?:[.,]\d+)?)\s*%/i.exec(c);
-      if (tr) { d.exit.trailingStopPct = num(tr[2]); matched = true; }
+      if (tr) { d.exit.trailingStopPct = num(tr[2]); use(num(tr[2])); matched = true; }
       const hold = /(hold|keep|sell after|exit after|держ\w*|продай через|продавай через|выход\w* через)\D{0,20}?(\d+(?:[.,]\d+)?)\s*(min(?:ute)?s?|m\b|h(?:ours?|rs?)?\b|мин\w*|час\w*|ч\b)/i.exec(c);
-      if (hold) { d.exit.maxHoldMin = timeToMin(num(hold[2]), hold[3]); matched = true; }
+      if (hold) { d.exit.maxHoldMin = timeToMin(num(hold[2]), hold[3]); use(num(hold[2])); matched = true; }
     }
     // limits
     {
       const pos = /(\d+)\s*(?:open\s+)?(?:positions?|позици\w*|trades? at (?:a|one) time|сделок одновременно|монет одновременно)/i.exec(c)
         || /(?:max(?:imum)?|не более|максимум|up to|до)\s*(\d+)\s*(?:open\s+)?(?:positions?|позици\w*|trades?|сделок|монет)/i.exec(c);
-      if (pos && !/per|в час|за час|an hour|hour/i.test(c)) { d.limits.maxOpenPositions = parseInt(pos[1]); matched = true; }
+      if (pos && !/per|в час|за час|an hour|hour/i.test(c)) { d.limits.maxOpenPositions = parseInt(pos[1]); use(parseInt(pos[1])); matched = true; }
       const tph = /(\d+)\s*(?:trades?|сделок|сделки)\s*(?:per|an|a|в|за)\s*(?:hour|час)/i.exec(c);
-      if (tph) { d.limits.maxTradesPerHour = parseInt(tph[1]); matched = true; }
+      if (tph) { d.limits.maxTradesPerHour = parseInt(tph[1]); use(parseInt(tph[1])); matched = true; }
       const slip = /(slippage|проскальз\w*)\D{0,12}?(\d+(?:[.,]\d+)?)\s*%/i.exec(c);
-      if (slip) { d.limits.slippageBps = Math.round(num(slip[2]) * 100); matched = true; }
+      if (slip) { d.limits.slippageBps = Math.round(num(slip[2]) * 100); use(num(slip[2])); matched = true; }
     }
     // AI sensors
     if (/real call|genuine|actual call|настоящ\w* кол|реальн\w* кол|не спам/i.test(c)) { addSensor(d, { id: 'real_call' }); matched = true; }
@@ -214,11 +217,32 @@ export function parseStrategy(text: string): Draft {
 
     // universe-only clauses count as understood
     if (!matched && (/pump\.?fun|snip|снайп|new (coins|tokens)|нов\w+ монет|any (spl )?token|любые/i.test(c) || xWords.test(c))) matched = true;
+    // a clause can be understood only in part: a number that went into no rule means a lost condition
+    if (matched) {
+      const left = leftoverNumbers(c, used);
+      if (left.length) d.unsupported.push({ text: c, reason: `Part of this was not recognised as a rule (${left.join(', ')}).`, replacement: 'That part is ignored. Rephrase it using the supported blocks if it matters.' });
+    }
     if (!matched && c.split(/\s+/).length >= 2) {
       d.unsupported.push({ text: c, reason: 'Not recognised as a rule.', replacement: 'Ignored. Rephrase it using the supported blocks if it matters.' });
     }
   }
   return d;
+}
+
+/** Numbers written in the clause that no rule used (ignores "top 10", volume windows, @handles, addresses). */
+export function leftoverNumbers(clause: string, used: number[]): string[] {
+  const t = clause
+    .replace(/@[A-Za-z0-9_]+/g, ' ')
+    .replace(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g, ' ')
+    .replace(/(?:top|топ)[\s-]?10\b/gi, ' ')
+    .replace(/\b(?:5\s*m(?:in)?|1\s*h|24\s*h)\b/gi, ' ');
+  const out: string[] = [];
+  for (const m of t.matchAll(new RegExp(String.raw`(?<![\p{L}\d.,])${NUM}`, 'giu'))) {
+    const raw = parseFloat(m[1].replace(',', '.'));
+    const v = num(m[1], m[2]);
+    if (!used.some(u => Math.abs(u - raw) < 1e-9 || Math.abs(u - v) < 1e-9)) out.push(m[0].trim());
+  }
+  return out;
 }
 
 function addSensor(d: Draft, s: Sensor) {

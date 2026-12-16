@@ -130,3 +130,18 @@ test('rules schema is strict and bounded', () => {
   const r = validateRules(base);
   assert.equal(canonicalRules(r), canonicalRules(validateRules(JSON.parse(canonicalRules(r)))));
 });
+
+test('a clause understood only in part shows the lost part before launch (no silent drops)', async () => {
+  const c = await compileStrategy('Snipe new pump.fun coins where top 10 holders hold lss than 40% and liquidity is above $5k. Stop loss 25%, at most 3 pen positions.', { sources: ALL });
+  assert.ok(c.rules.filters.some(f => f.metric === 'liquidity_usd'));
+  assert.ok(c.unsupported.some(u => /top 10 holders hold lss/.test(u.text) && /\(40\)/.test(u.reason)), JSON.stringify(c.unsupported));
+  assert.ok(c.unsupported.some(u => /pen positions/.test(u.text) && /\(3\)/.test(u.reason)));
+  // "top 10 holders" is the top-10 share, never a holders-count rule
+  const t = await compileStrategy('Snipe new pump.fun coins where top 10 holders hold less than 40%', { sources: ALL });
+  assert.deepEqual(t.rules.filters.map(f => f.metric), ['top10_pct']);
+  assert.equal(t.unsupported.length, 0);
+  // volume windows are part of the metric, not a lost number
+  const v = await compileStrategy('Снайпь новые монеты pump.fun, объём за 5m больше 10k, стоп 30%', { sources: ALL });
+  assert.ok(v.rules.filters.some(f => f.metric === 'volume_5m_usd' && f.value === 10_000));
+  assert.equal(v.unsupported.length, 0, JSON.stringify(v.unsupported));
+});

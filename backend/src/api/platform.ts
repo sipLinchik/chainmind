@@ -108,7 +108,12 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
   // ------------------------------------------------------------------ portfolio
   app.get('/v1/portfolio', { schema: { tags: ['portfolio'], summary: 'Trading wallets with SOL and token balances', security: sec } }, async (req) => {
     const u = userOf(req);
-    return { wallets: await Promise.all(walletsOf(db, u.id).map(w => walletView(w))), cluster: config.cluster };
+    const wallets = await Promise.all(walletsOf(db, u.id).map(w => walletView(w)));
+    // readable names for known coins: agent coins by ticker, the platform token as $CHAINMIND
+    const ca = getSettings(db).platformTokenCa;
+    const tick = (m: string) => m === ca ? 'CHAINMIND' : (db.prepare('SELECT ticker FROM agents WHERE mint = ?').get(m) as { ticker: string } | undefined)?.ticker ?? null;
+    for (const w of wallets) for (const t of w.tokens ?? []) (t as { symbol?: string | null }).symbol = tick(t.mint);
+    return { wallets, cluster: config.cluster };
   });
   const Label = z.object({ label: z.string().max(30).optional() }).strict();
   app.post('/v1/portfolio/wallets', { schema: { tags: ['portfolio'], summary: 'Generate a new trading wallet (key stored encrypted)', security: sec, body: js(Label) } }, async (req, reply) => {

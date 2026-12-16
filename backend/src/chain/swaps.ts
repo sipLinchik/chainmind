@@ -1,6 +1,6 @@
 // Builds agent swaps that go THROUGH the Chainmind program (it signs for the PDA and checks
 // balances before/after). Routes: pump.fun bonding curve directly, or Jupiter (mainnet).
-import { PublicKey, TransactionInstruction } from '@solana/web3.js';
+import { Connection, PublicKey, TransactionInstruction } from '@solana/web3.js';
 import type { AddressLookupTableAccount } from '@solana/web3.js';
 import { NATIVE_MINT, TOKEN_2022_PROGRAM_ID } from '@solana/spl-token';
 import BN from 'bn.js';
@@ -8,6 +8,7 @@ import * as pump from '@pump-fun/pump-sdk';
 import * as cm from './program.ts';
 import { conn, executor, programId } from './conn.ts';
 import * as jup from '../data/jupiter.ts';
+import { mainnetRpcUrl } from '../config.ts';
 
 const { PUMP_SDK, OnlinePumpSdk, getBuyTokenAmountFromSolAmount, getSellSolAmountFromTokenAmount } = pump;
 const BUY_DISC = Buffer.from([102, 6, 61, 18, 1, 218, 235, 234]);
@@ -27,6 +28,32 @@ export async function onPumpCurve(mint: PublicKey): Promise<boolean> {
     const bc = await new OnlinePumpSdk(conn()).fetchBondingCurve(mint);
     return !!bc && !bc.complete;
   } catch { return false; }
+}
+
+let _mainnetConn: Connection | null = null;
+/**
+ * SOL out for selling `tokens` straight on the pump.fun bonding curve, read from the market cluster
+ * (mainnet: paper agents trade mainnet coins; live agents run on mainnet). null = not on the curve.
+ * capByRealReserves (default, live): null when the curve does not hold that much real SOL.
+ * Paper agents pass false: their buys never put SOL into the curve, so the virtual-reserve price is the
+ * fair paper value of the position (otherwise every paper position on a drained curve reads as 0).
+ */
+export async function pumpCurveSellValue(mint: string, tokens: bigint, opts: { capByRealReserves?: boolean } = {}): Promise<bigint | null> {
+  _mainnetConn ??= new Connection(mainnetRpcUrl(), 'confirmed');
+  const online = new OnlinePumpSdk(_mainnetConn);
+  const m = new PublicKey(mint);
+  let bc;
+  try { bc = await online.fetchBondingCurve(m); } catch { return null; }
+  if (!bc || bc.complete) return null;
+  const [global, feeConfig] = await Promise.all([online.fetchGlobal(), online.fetchFeeConfig()]);
+  const sol = getSellSolAmountFromTokenAmount({ global, feeConfig, mintSupply: bc.tokenTotalSupply, bondingCurve: bc, amount: new BN(tokens.toString()) });
+  const out = BigInt(sol.toString());
+  // a real sale can never take more SOL than the curve really holds (paper positions never added theirs)
+  if (opts.capByRealReserves !== false) {
+    const real = BigInt(bc.realQuoteReserves.toString());
+    if (out > real) return null;
+  }
+  return out;
 }
 
 export async function pumpBuy(agentId: PublicKey, mint: PublicKey, solIn: bigint, slippagePct: number, maxAmountIn: bigint, source: 'vault' | 'reward' = 'vault'): Promise<BuiltSwap> {

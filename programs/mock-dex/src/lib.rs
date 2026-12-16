@@ -5,9 +5,7 @@
 //!   1 src u8 | dst u8 | auth u8 | prog u8 | amount u64   SPL token transfer
 //!   2 acct u8 | owner u8                                  system assign(acct -> key of account[owner])
 //!   3 src u8 | delegate u8 | auth u8 | prog u8 | amount u64  SPL token approve
-#![no_std]
-extern crate alloc;
-use alloc::vec::Vec;
+
 use pinocchio::{
     cpi::invoke_with_slice,
     error::ProgramError,
@@ -15,9 +13,7 @@ use pinocchio::{
     AccountView, Address, ProgramResult,
 };
 
-pinocchio::program_entrypoint!(process_instruction);
-pinocchio::default_allocator!();
-pinocchio::nostd_panic_handler!();
+pinocchio::entrypoint!(process_instruction);
 
 const SYSTEM: Address = Address::new_from_array([0u8; 32]);
 

@@ -12,13 +12,11 @@
 //!   - `Burn` (agent coin bought back into the reward pool is burned).
 //! * Anyone can top up the bank: send SOL to the agent `inbox` PDA and call `SweepInbox`.
 
-#![no_std]
 
-extern crate alloc;
 
 mod state;
 
-use alloc::vec::Vec;
+
 use pinocchio::{
     cpi::{invoke_signed, invoke_signed_with_slice, Seed, Signer},
     error::ProgramError,
@@ -29,9 +27,7 @@ use pinocchio::{
 use pinocchio_system::instructions::{CreateAccount, Transfer};
 use state::*;
 
-pinocchio::program_entrypoint!(process_instruction);
-pinocchio::default_allocator!();
-pinocchio::nostd_panic_handler!();
+pinocchio::entrypoint!(process_instruction);
 
 // ---------------------------------------------------------------- constants
 pub const SYSTEM_PROGRAM: Address = Address::new_from_array([0u8; 32]);

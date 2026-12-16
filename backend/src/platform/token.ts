@@ -8,6 +8,7 @@ import type { Tier } from './settings.ts';
 import { resolveTier } from './economics.ts';
 import { tokenPriceUsd, tokenBalanceOf, tokenProgramOf } from '../chain/wallet.ts';
 import { liveMarket } from '../data/market.ts';
+import { withLane } from '../data/jupiter.ts';
 import type { UserRow } from './auth.ts';
 import { walletsOf } from './portfolio.ts';
 
@@ -18,7 +19,7 @@ let solCache: { at: number; usd: number } | null = null;
 /** SOL/USD: Jupiter, then CoinGecko; the last good value is reused if both fail (429 from the server IP). */
 export async function solUsd(): Promise<number> {
   if (solCache && Date.now() - solCache.at < 60_000) return solCache.usd;
-  let usd = await liveMarket.solUsd().catch(() => 0);
+  let usd = await withLane('background', () => liveMarket.solUsd()).catch(() => 0);
   if (!(usd > 0)) {
     try {
       const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd', { signal: AbortSignal.timeout(8_000) });

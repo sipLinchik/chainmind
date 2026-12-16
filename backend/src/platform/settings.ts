@@ -65,7 +65,16 @@ export const SettingsSchema = z.object({
   }).strict(),
   ai: z.object({ maxCallsPerHour: z.number().int().min(0).max(100_000) }).strict(),
   copytrade: z.object({ slippageBps: bps }).strict(),
-  alerts: z.object({ lowBalanceLamports: z.number().int().min(0) }).strict(),
+  alerts: z.object({
+    /** treasury and other service wallets */
+    lowBalanceLamports: z.number().int().min(0),
+    /** gas: executor (pays tx fees + rent of agent creation, trades, payouts) */
+    executorMinLamports: z.number().int().min(0),
+    /** spending wallet (owner top-ups that refill the executor) */
+    spendMinLamports: z.number().int().min(0),
+    /** watchdog: agent loop considered dead after this many seconds without a finished tick */
+    loopStaleSeconds: z.number().int().min(30).max(3600),
+  }).strict(),
   /** rough cost per call for the API spend estimate in the admin monitor */
   apiCostUsd: z.record(z.string(), z.number().min(0)),
 }).strict().superRefine((s, ctx) => {
@@ -99,7 +108,8 @@ export const DEFAULT_SETTINGS: Settings = {
   xLaunch: { projectHandle: 'chainmind', replyWithLink: true, maxDraftsPerAuthorPerDay: 3 },
   ai: { maxCallsPerHour: 600 },
   copytrade: { slippageBps: 1000 },
-  alerts: { lowBalanceLamports: 50_000_000 },
+  // gas thresholds from the capacity estimate in docs/MAINNET-SWITCH.md (about 1 day of 30 agents)
+  alerts: { lowBalanceLamports: 5_000_000, executorMinLamports: 300_000_000, spendMinLamports: 500_000_000, loopStaleSeconds: 180 },
   apiCostUsd: { helius: 0.0001, jupiter: 0, solana_tracker: 0.0005, twitter: 0.00015 },
 };
 

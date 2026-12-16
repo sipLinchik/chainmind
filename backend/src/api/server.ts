@@ -25,6 +25,7 @@ import { registerUploads } from './uploads.ts';
 import { registerHidden, assertPrivateLimit } from './hidden.ts';
 import { registerDocs } from './docs.ts';
 import { visibleFor, hasAdminSession, registerOpenApiFilter } from '../platform/features.ts';
+import { deepHealth } from '../platform/monitor.ts';
 import { PRIVATE_RESERVE } from '../engine/privateTrader.ts';
 
 const js = (s: z.ZodType) => z.toJSONSchema(s, { target: 'draft-7', unrepresentable: 'any' }) as Record<string, unknown>;
@@ -117,6 +118,11 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
   };
 
   app.get('/v1/health', { schema: { tags: ['meta'], summary: 'Liveness' } }, async () => ({ ok: true, cluster: config.cluster, execution: config.executionMode }));
+  app.get('/v1/health/deep', { schema: { tags: ['admin'], summary: 'Watchdog view: agent loop freshness, DB, service wallet balances vs alert thresholds, API rate limiter queues', security: [{ admin: [] }] } },
+    async (req) => {
+      if (!hasAdminSession(req)) throw new HttpError(401, 'admin token required');
+      return deepHealth(db);
+    });
 
   app.get('/v1/meta', { schema: { tags: ['meta'], summary: 'Cluster, program id, data sources available now, rule block catalog' } }, async () => ({
     cluster: config.cluster, programId: config.programId, execution: config.executionMode,

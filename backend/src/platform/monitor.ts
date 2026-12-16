@@ -1,6 +1,10 @@
 // Admin monitoring: service wallet balances, API / AI spend, trade / payout errors; alerts the
 // admin on failures and low balances. Plus the platform job loop (economy, snapshots, prize).
-import { PublicKey } from '@solana/web3.js';
+import { Connection, PublicKey } from '@solana/web3.js';
+import { schedulerStats } from '../engine/runner.ts';
+import { jupLimiter } from '../data/jupiter.ts';
+import { heliusLimiter, limitedFetch } from '../data/helius.ts';
+import { mainnetRpcUrl } from '../config.ts';
 import type { DB, AgentRow } from '../db.ts';
 import { getSettings } from './settings.ts';
 import { alertAdmin, flushUsage } from './usage.ts';
@@ -24,10 +28,8 @@ export function serviceWallets(): { role: string; address: string; purpose: stri
 export async function monitorView(db: DB) {
   const s = getSettings(db);
   flushUsage(db);
-  const wallets = await Promise.all(serviceWallets().map(async w => {
-    const bal = await conn().getBalance(new PublicKey(w.address)).catch(() => null);
-    return { ...w, lamports: bal, low: bal != null && bal < s.alerts.lowBalanceLamports };
-  }));
+  const health = await walletHealth(db);
+  const wallets = serviceWallets().map((w, i) => ({ ...w, lamports: health[i].lamports, low: health[i].low, minLamports: health[i].minLamports, cluster: health[i].cluster }));
   const usage = db.prepare('SELECT day, provider, calls, errors, cost_usd FROM api_usage WHERE day >= ? ORDER BY day DESC, provider').all(new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10)) as { day: string; provider: string; calls: number; errors: number; cost_usd: number }[];
   const est = usage.map(u => ({ ...u, estUsd: u.provider === 'openrouter' ? u.cost_usd : u.calls * (s.apiCostUsd[u.provider] ?? 0) }));
   const since = Date.now() - 86_400_000;
@@ -50,11 +52,56 @@ export async function monitorView(db: DB) {
   };
 }
 
-async function checkHealth(db: DB) {
+let _mainnet: Connection | null = null;
+/**
+ * Balance of a service wallet with its alert threshold (admin settings). The spending wallet is the
+ * owner-funded mainnet wallet: always read on mainnet, alerted only in mainnet mode. On devnet the
+ * executor uses the generic low-balance threshold (devnet SOL cannot be topped up from the spend wallet).
+ */
+export async function walletHealth(db: DB) {
   const s = getSettings(db);
-  for (const w of serviceWallets()) {
-    const bal = await conn().getBalance(new PublicKey(w.address)).catch(() => null);
-    if (bal != null && bal < s.alerts.lowBalanceLamports) await alertAdmin(db, `low_${w.role}`, `${w.role} wallet ${w.address} is low: ${(bal / 1e9).toFixed(4)} SOL`, 'warn', 6 * 3_600_000);
+  const mainnetMode = config.cluster === 'mainnet-beta';
+  _mainnet ??= new Connection(mainnetRpcUrl(), { commitment: 'confirmed', fetch: limitedFetch as typeof fetch });
+  return Promise.all(serviceWallets().map(async w => {
+    const onMainnet = w.role === 'spend' || mainnetMode;
+    const lamports = await (onMainnet ? _mainnet! : conn()).getBalance(new PublicKey(w.address)).catch(() => null);
+    const min = w.role === 'executor' ? (mainnetMode ? s.alerts.executorMinLamports : s.alerts.lowBalanceLamports)
+      : w.role === 'spend' ? s.alerts.spendMinLamports : s.alerts.lowBalanceLamports;
+    const low = lamports != null && lamports < min;
+    return { role: w.role, address: w.address, cluster: onMainnet ? 'mainnet-beta' : config.cluster, lamports, minLamports: min, low, alert: low && (w.role !== 'spend' || mainnetMode) };
+  }));
+}
+
+let deepCache: { at: number; v: unknown } | null = null;
+/** Everything the watchdog needs in one call (wallets cached 60 s). */
+export async function deepHealth(db: DB) {
+  const s = getSettings(db);
+  const now = Date.now();
+  if (!deepCache || now - deepCache.at > 60_000) deepCache = { at: now, v: await walletHealth(db) };
+  const wallets = deepCache.v as Awaited<ReturnType<typeof walletHealth>>;
+  const sch = schedulerStats;
+  const runAgents = process.env.RUN_AGENTS !== '0';
+  const loopAgeSec = sch.lastTickAt ? Math.round((now - sch.lastTickAt) / 1000) : null;
+  // a tick that is still running counts as alive until it exceeds the stale limit
+  const loopOk = !runAgents || (sch.lastTickAt ? loopAgeSec! <= s.alerts.loopStaleSeconds : now - sch.startedAt < s.alerts.loopStaleSeconds * 1000);
+  let dbOk = true;
+  try { db.prepare('SELECT 1').get(); } catch { dbOk = false; }
+  const errors10m = (db.prepare("SELECT COUNT(*) n FROM decisions WHERE action = 'error' AND ts > ?").get(now - 600_000) as { n: number }).n;
+  return {
+    ok: loopOk && dbOk && !wallets.some(w => w.alert),
+    cluster: config.cluster, execution: config.executionMode, uptimeSec: Math.round(process.uptime()),
+    loop: { ok: loopOk, enabled: runAgents, ageSec: loopAgeSec, staleAfterSec: s.alerts.loopStaleSeconds, ...sch },
+    db: { ok: dbOk },
+    wallets,
+    errors10m,
+    limits: { jupiter: jupLimiter.stats(), helius: heliusLimiter.stats() },
+    memMb: Math.round(process.memoryUsage().rss / 1e6),
+  };
+}
+
+async function checkHealth(db: DB) {
+  for (const w of await walletHealth(db)) {
+    if (w.alert && w.lamports != null) await alertAdmin(db, `low_${w.role}`, `${w.role} wallet ${w.address} is low: ${(w.lamports / 1e9).toFixed(4)} SOL (alert below ${(w.minLamports / 1e9).toFixed(3)} SOL, admin > Settings > alerts)`, 'warn', 6 * 3_600_000);
   }
   const errs = (db.prepare("SELECT COUNT(*) n FROM decisions WHERE action = 'error' AND ts > ?").get(Date.now() - 600_000) as { n: number }).n;
   if (errs >= 20) await alertAdmin(db, 'trade_errors', `${errs} agent errors in the last 10 minutes`, 'error');

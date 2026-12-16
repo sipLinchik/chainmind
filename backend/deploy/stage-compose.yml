@@ -1,0 +1,14 @@
+services:
+  stage:
+    image: chainmind-api:${TAG}
+    container_name: chainmind-stage
+    restart: "no"
+    env_file: /opt/chainmind-stage/stage.env
+    volumes:
+      - /opt/chainmind-stage/data:/data
+      - /opt/chainmind/keys:/keys:ro
+    ports:
+      - "127.0.0.1:8788:8787"
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "2" }

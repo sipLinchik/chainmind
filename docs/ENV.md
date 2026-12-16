@@ -38,7 +38,8 @@ back (stub adapters, "cannot run as written" rule blocks).
 | --- | --- |
 | `HELIUS_API_KEY` | RPC, holders, launch-block buyers |
 | `JUPITER_API_KEY` | token data, prices, new coins, quotes, swaps |
-| `JUPITER_RPS` (1) | global pace of Jupiter calls (one key for every agent) |
+| `JUPITER_RPS` (1), `JUPITER_BURST` (3) | global priority pacer of Jupiter calls (one key for every agent; measured limit 10 per 10 s) |
+| `HELIUS_RPS` (40) | limiter of Helius calls (RPC of the cluster + market data; measured 50 rps without errors) |
 | `SOLANA_TRACKER_API_KEY` | bundlers / snipers / insiders (optional) |
 | `TWITTERAPI_IO_KEY` | X calls for strategies: tweets, account age, followers (read only, optional) |
 | `OPENROUTER_API_KEY` | AI strategy parsing and yes/no sensors (optional) |

@@ -29,14 +29,19 @@ export const curve = { sellValue: pumpCurveSellValue };
 
 /**
  * Executable value of a token amount in SOL via the same route the sale will use (3 s cache).
- * Jupiter first; if it has no sell route and the coin is still on the pump.fun bonding curve, the
- * curve price (live sells of curve coins go straight to the pump program anyway).
+ * Coins still on the pump.fun bonding curve are valued on the curve first: live sells of curve coins
+ * go straight to the pump program, and reading the curve costs one Helius call instead of a Jupiter
+ * quote (Jupiter is the scarce shared limit: 1 rps for every agent). Everything else: Jupiter quote;
+ * if Jupiter has no route, the curve once more (e.g. it could not be read a moment ago).
  */
 export async function quoteValue(mint: string, qty: bigint, slippageBps: number, mode: 'paper' | 'live' = 'live'): Promise<bigint | null> {
-  try { return BigInt((await jup.quote(mint, jup.SOL_MINT, qty, slippageBps)).outAmount); }
+  const opts = { capByRealReserves: mode === 'live' };
+  const onCurve = await curve.sellValue(mint, qty, opts).catch(() => null);
+  if (onCurve != null) return onCurve;
+  try { return BigInt((await jup.withLane('exit', () => jup.quote(mint, jup.SOL_MINT, qty, slippageBps))).outAmount); }
   catch (e) {
     if (!isNoRoute(e)) throw e;
-    return curve.sellValue(mint, qty, { capByRealReserves: mode === 'live' }).catch(() => null);
+    return curve.sellValue(mint, qty, opts).catch(() => null);
   }
 }
 
@@ -70,7 +75,7 @@ export class PaperTrader implements Trader {
     return BigInt(a.paper_bank);
   }
   async buy(a: AgentRow, mint: string, lamports: bigint, slippageBps: number): Promise<Fill> {
-    const q = await jup.quote(jup.SOL_MINT, mint, lamports, slippageBps);
+    const q = await jup.withLane('trade', () => jup.quote(jup.SOL_MINT, mint, lamports, slippageBps));
     this.db.prepare('UPDATE agents SET paper_bank = paper_bank - ? WHERE id = ?').run(Number(lamports), a.id);
     a.paper_bank -= Number(lamports);
     return { qty: BigInt(q.outAmount), lamports, tx: null, route: 'paper:' + q.routePlan.map(r => r.swapInfo.label).join('>') };
@@ -78,7 +83,10 @@ export class PaperTrader implements Trader {
   value(_a: AgentRow, mint: string, qty: bigint, slippageBps: number) { return quoteValue(mint, qty, slippageBps, 'paper'); }
   async sell(a: AgentRow, mint: string, qty: bigint, slippageBps: number): Promise<Fill> {
     let out = 0n, route = 'paper:no-route';
-    try { const q = await jup.quote(mint, jup.SOL_MINT, qty, slippageBps); out = BigInt(q.outAmount); route = 'paper:' + q.routePlan.map(r => r.swapInfo.label).join('>'); }
+    // curve coin: the same curve value the exit was decided on (cached 3 s), no Jupiter call
+    const onCurve = await curve.sellValue(mint, qty, { capByRealReserves: false }).catch(() => null);
+    if (onCurve != null) out = onCurve, route = 'paper:pump.fun curve';
+    else try { const q = await jup.withLane('trade', () => jup.quote(mint, jup.SOL_MINT, qty, slippageBps)); out = BigInt(q.outAmount); route = 'paper:' + q.routePlan.map(r => r.swapInfo.label).join('>'); }
     catch (e) {
       // only a real "no route" (HTTP 400) is final; rate limits / timeouts retry on the next tick
       if (!isNoRoute(e)) throw e;

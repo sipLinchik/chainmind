@@ -124,7 +124,7 @@ export async function quoteBuy(mint: string, lamports: bigint, slippageBps: numb
   }
   if (config.cluster !== 'mainnet-beta') throw new Error('no swap route for this token on devnet');
   trackApi('jupiter');
-  const q = await jup.quote(jup.SOL_MINT, mint, lamports, slippageBps);
+  const q = await jup.withLane('trade', () => jup.quote(jup.SOL_MINT, mint, lamports, slippageBps));
   return { expectedOut: BigInt(q.outAmount), route: 'jupiter:' + q.routePlan.map(r => r.swapInfo.label).join('>') };
 }
 
@@ -169,13 +169,11 @@ export async function sellToken(kp: Keypair, mint: string, amount: bigint, slipp
 async function jupiterSwap(kp: Keypair, inputMint: string, outputMint: string, amount: bigint, slippageBps: number): Promise<SwapResult> {
   if (config.cluster !== 'mainnet-beta') throw new Error('no swap route for this token on devnet');
   if (!config.jupiterKey) throw new Error('swaps are not available right now');
-  trackApi('jupiter', 2);
-  const q = await jup.quote(inputMint, outputMint, amount, slippageBps);
-  const r = await fetch('https://api.jup.ag/swap/v1/swap', {
-    method: 'POST', headers: { 'x-api-key': config.jupiterKey, 'content-type': 'application/json' },
+  const q = await jup.withLane('trade', () => jup.quote(inputMint, outputMint, amount, slippageBps));
+  const r = await jup.pacedFetch('/swap/v1/swap', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ quoteResponse: q, userPublicKey: kp.publicKey.toBase58(), wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true, prioritizationFeeLamports: 'auto' }),
-    signal: AbortSignal.timeout(20_000),
-  });
+  }, 'trade');
   if (!r.ok) throw new Error(`swap route failed (${r.status})`);
   const { swapTransaction } = await r.json() as { swapTransaction: string };
   const tx = VersionedTransaction.deserialize(Buffer.from(swapTransaction, 'base64'));

@@ -9,6 +9,7 @@ import * as cm from './program.ts';
 import { conn, executor, programId } from './conn.ts';
 import * as jup from '../data/jupiter.ts';
 import { mainnetRpcUrl } from '../config.ts';
+import { marketFetch } from '../data/helius.ts';
 
 const { PUMP_SDK, OnlinePumpSdk, getBuyTokenAmountFromSolAmount, getSellSolAmountFromTokenAmount } = pump;
 const BUY_DISC = Buffer.from([102, 6, 61, 18, 1, 218, 235, 234]);
@@ -31,6 +32,16 @@ export async function onPumpCurve(mint: PublicKey): Promise<boolean> {
 }
 
 let _mainnetConn: Connection | null = null;
+const memo = new Map<string, { at: number; p: Promise<unknown> }>();
+function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.p as Promise<T>;
+  const p = fn();
+  memo.set(key, { at: Date.now(), p });
+  p.catch(() => memo.delete(key));
+  if (memo.size > 3000) for (const [k, v] of memo) if (Date.now() - v.at > 60_000) memo.delete(k);
+  return p;
+}
 /**
  * SOL out for selling `tokens` straight on the pump.fun bonding curve, read from the market cluster
  * (mainnet: paper agents trade mainnet coins; live agents run on mainnet). null = not on the curve.
@@ -39,13 +50,14 @@ let _mainnetConn: Connection | null = null;
  * fair paper value of the position (otherwise every paper position on a drained curve reads as 0).
  */
 export async function pumpCurveSellValue(mint: string, tokens: bigint, opts: { capByRealReserves?: boolean } = {}): Promise<bigint | null> {
-  _mainnetConn ??= new Connection(mainnetRpcUrl(), 'confirmed');
+  _mainnetConn ??= new Connection(mainnetRpcUrl(), { commitment: 'confirmed', fetch: marketFetch as typeof fetch });
   const online = new OnlinePumpSdk(_mainnetConn);
-  const m = new PublicKey(mint);
+  // curve state 3 s per mint (same as the quote cache: the exit decision and the sale see one number),
+  // pump global + fee config 5 min (they change on protocol upgrades only)
   let bc;
-  try { bc = await online.fetchBondingCurve(m); } catch { return null; }
+  try { bc = await cached(`bc:${mint}`, 3_000, () => online.fetchBondingCurve(new PublicKey(mint))); } catch { return null; }
   if (!bc || bc.complete) return null;
-  const [global, feeConfig] = await Promise.all([online.fetchGlobal(), online.fetchFeeConfig()]);
+  const [global, feeConfig] = await Promise.all([cached('pump:global', 300_000, () => online.fetchGlobal()), cached('pump:fee', 300_000, () => online.fetchFeeConfig())]);
   const sol = getSellSolAmountFromTokenAmount({ global, feeConfig, mintSupply: bc.tokenTotalSupply, bondingCurve: bc, amount: new BN(tokens.toString()) });
   const out = BigInt(sol.toString());
   // a real sale can never take more SOL than the curve really holds (paper positions never added theirs)
@@ -123,7 +135,7 @@ export async function jupiterSwap(agentId: PublicKey, side: 'buy' | 'sell', mint
   const pdas = cm.agentPdas(pid, agentId);
   const auth = source === 'vault' ? pdas.vault : pdas.reward;
   const [inM, outM] = side === 'buy' ? [jup.SOL_MINT, mint.toBase58()] : [mint.toBase58(), jup.SOL_MINT];
-  const q = await jup.quote(inM, outM, amountIn, slippageBps);
+  const q = await jup.withLane('trade', () => jup.quote(inM, outM, amountIn, slippageBps));
   const wsol = cm.ata(auth, NATIVE_MINT);
   const tok = cm.ata(auth, mint, tokenProgram);
   const si = await jup.swapInstructions(q, auth.toBase58(), side === 'buy' ? tok.toBase58() : wsol.toBase58());

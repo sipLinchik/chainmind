@@ -66,6 +66,26 @@ decrypted.
 Build, verified build and deploy steps: `program/README.md`. Mainnet deploy of the program and any spend happen only
 with the owner's approval. Upgrade authority: owner wallet (then multisig).
 
+## Watchdog and health
+
+- `GET /v1/health` public liveness; `GET /v1/health/deep` (admin token): agent loop freshness, DB, service wallets
+  against the admin thresholds, Jupiter / Helius limiter queues.
+- `/opt/chainmind/bin/watchdog.py` (`infra/watchdog.py`), root cron every 5 minutes, log `/opt/chainmind/backups/watchdog.log`:
+  landing, docs, app, API, loop, DB, wallets, error burst, Jupiter queue, disk; Telegram on failure, hourly reminder,
+  "recovered". Drill: `python3 /opt/chainmind/bin/watchdog.py --drill`.
+
+## Staging and load tests
+
+- `bash backend/deploy/stage.sh up` builds the working tree into a second container `chainmind-stage` (own DB, devnet,
+  no Telegram) on 127.0.0.1:8788, served at https://preview.usechainmind.xyz; `seed 40` adds 40 live paper agents;
+  `park` turns its agent loop off and puts the placeholder back on preview.
+- `node backend/scripts/load-test.ts` (sign-in, wallets, drafts, mixed reads, copies, optional devnet launches) with
+  `infra/sample-stats.sh` (CPU / RAM every 5 s) and `infra/stats-summary.py`; engine numbers: `scripts/load-metrics.ts`.
+
+## Mainnet switch
+
+`docs/MAINNET-SWITCH.md` + `infra/mainnet-switch.sh` (dry run by default, rehearsed on devnet against staging).
+
 ## Performance check
 
 `ssh root@host 'bash -s' < infra/lighthouse.sh [url ...]` runs Lighthouse (Chromium in Docker) on the server for mobile

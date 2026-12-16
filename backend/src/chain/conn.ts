@@ -4,10 +4,23 @@ import { ComputeBudgetProgram, Connection, Keypair, PublicKey, TransactionMessag
 import type { AddressLookupTableAccount, TransactionInstruction } from '@solana/web3.js';
 import { config, rpcUrl } from '../config.ts';
 import { ERRORS } from './program.ts';
+import { limitedFetch } from '../data/helius.ts';
 
 let _conn: Connection | null = null;
 export function conn(): Connection {
-  if (!_conn) _conn = new Connection(rpcUrl(), 'confirmed');
+  if (!_conn) {
+    const c = new Connection(rpcUrl(), { commitment: 'confirmed', fetch: limitedFetch as typeof fetch });
+    // rent per size changes only with a protocol upgrade: one RPC call per size per process
+    // (it was asked on every agent tick, 40 agents = 160 calls a minute for a constant)
+    const orig = c.getMinimumBalanceForRentExemption.bind(c);
+    const memo = new Map<number, Promise<number>>();
+    c.getMinimumBalanceForRentExemption = (n: number, cm?: Parameters<typeof orig>[1]) => {
+      let p = memo.get(n);
+      if (!p) { p = orig(n, cm); memo.set(n, p); p.catch(() => memo.delete(n)); }
+      return p;
+    };
+    _conn = c;
+  }
   return _conn;
 }
 export function programId(): PublicKey { return new PublicKey(config.programId); }

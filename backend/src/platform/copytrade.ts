@@ -31,9 +31,12 @@ export interface CopyExec {
 
 export const paperExec: CopyExec = {
   mode: 'paper',
-  async buy(_w, mint, lamports, slip) { const q = await jup.quote(jup.SOL_MINT, mint, lamports, slip); return { qty: BigInt(q.outAmount), tx: null }; },
+  async buy(_w, mint, lamports, slip) { const q = await jup.withLane('trade', () => jup.quote(jup.SOL_MINT, mint, lamports, slip)); return { qty: BigInt(q.outAmount), tx: null }; },
   async sell(_w, mint, qty, slip) {
-    try { const q = await jup.quote(mint, jup.SOL_MINT, qty, slip); return { lamports: BigInt(q.outAmount), tx: null }; }
+    // curve coin: valued on the curve like the agent's own exit (no Jupiter call)
+    const onCurve = await curve.sellValue(mint, qty, { capByRealReserves: false }).catch(() => null);
+    if (onCurve != null) return { lamports: onCurve, tx: null };
+    try { const q = await jup.withLane('trade', () => jup.quote(mint, jup.SOL_MINT, qty, slip)); return { lamports: BigInt(q.outAmount), tx: null }; }
     catch (e) {
       if (!isNoRoute(e)) throw e;
       // same paper rule as the agent: a coin still on the pump.fun curve is valued on the curve

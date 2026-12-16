@@ -14,6 +14,10 @@ import { runSensor } from './sensors.ts';
 import { SENSORS } from '../strategy/catalog.ts';
 import { config } from '../config.ts';
 import { getSettings } from '../platform/settings.ts';
+import { withLane } from '../data/jupiter.ts';
+
+/** Scheduler liveness for /v1/health/deep and the watchdog. */
+export const schedulerStats = { startedAt: 0, lastTickAt: 0, lastTickMs: 0, maxTickMs: 0, agents: 0, ticks: 0, overlaps: 0, tickErrors: 0, exitChecks: 0, exitChecksFailed: 0 };
 
 export interface TradeEvent { agent: AgentRow; side: 'buy' | 'sell'; mint: string; symbol: string | null; lamports: bigint; qty: bigint; tx: string | null }
 export interface RunnerDeps { db: DB; market: Market; trader: Trader; llm: LlmClient; minBank?: bigint; maxCandidatesPerTick?: number; now?: () => number;
@@ -24,6 +28,11 @@ interface PositionRow { id: number; mint: string; symbol: string | null; qty: st
   last_value_lamports: number | null; peak_value_lamports: number | null; no_route_ticks: number | null }
 /** ~5 minutes at the default 15 s tick */
 export const NO_ROUTE_WRITE_OFF_TICKS = 20;
+/** max time an agent spends on new candidates per tick */
+const ENTRY_BUDGET_MS = Math.max(5_000, config.tickMs * 1.5);
+
+/** Rate limit / saturated queue of a data provider: transient, retried next tick, never logged as a verdict. */
+export const isBusy = (e: unknown) => /_busy\b|jupiter_429|jupiter_5\d\d/.test(String((e as Error)?.message ?? e ?? ''));
 
 const retries = new Map<string, number>();
 const fmtSol = (l: bigint | number) => `${(Number(l) / 1e9).toFixed(4)} SOL`;
@@ -45,15 +54,15 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
   // 1) exits first. Decided on the executable sell quote (what the position really sells for), so a
   // "Take profit" can never be logged with a negative PnL. The feed price is only a fallback.
   const open = db.prepare("SELECT * FROM positions WHERE agent_id = ? AND status = 'open'").all(a.id) as unknown as PositionRow[];
-  if (open.length) {
+  if (open.length) await withLane('exit', async () => {
     const prices = await market.pricesUsd(open.map(p => p.mint)).catch(() => ({} as Record<string, number>));
     for (const p of open) {
       const px = prices[p.mint] ?? 0;
       let why: string | null;
       let value: bigint | null | undefined;
       if (trader.value) {
-        try { value = await trader.value(a, p.mint, BigInt(p.qty), rules.limits.slippageBps); }
-        catch { continue; } // transient (rate limit / timeout): decide next tick, never on a stale feed
+        try { value = await trader.value(a, p.mint, BigInt(p.qty), rules.limits.slippageBps); schedulerStats.exitChecks++; }
+        catch { schedulerStats.exitChecksFailed++; continue; } // transient (rate limit / timeout): decide next tick, never on a stale feed
       }
       if (value === null) {
         // no route right now (e.g. the coin is migrating): never sell for 0, retry; write off after a while
@@ -88,7 +97,7 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
         logDecision(db, a.id, 'error', `Sell failed: ${String((e as Error).message).slice(0, 200)}`, { mint: p.mint });
       }
     }
-  }
+  });
 
   // 2) bank
   const bank = await trader.bank(a);
@@ -108,18 +117,29 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
 
   // 3) entries
   const lastTick = Number((db.prepare('SELECT MAX(ts) t FROM seen WHERE agent_id = ?').get(a.id) as { t: number | null }).t ?? now() - 600_000);
-  const cands = await market.candidates(rules, lastTick).catch(e => { logDecision(db, a.id, 'error', `Feed error: ${String((e as Error).message).slice(0, 150)}`); return []; });
+  const cands = await market.candidates(rules, lastTick).catch(e => {
+    if (!isBusy(e)) logDecision(db, a.id, 'error', `Feed error: ${String((e as Error).message).slice(0, 150)}`);
+    return [];
+  });
   const needed = neededMetrics(rules);
   let processed = 0;
   let slots = rules.limits.maxOpenPositions - openCount;
   let free = bank;
+  const entryStart = Date.now();
   for (const cand of cands) {
     if (slots <= 0 || processed >= (d.maxCandidatesPerTick ?? 8)) break;
+    // time budget: one slow agent must not hold the whole scheduler (the rest waits for the next tick)
+    if (Date.now() - entryStart > ENTRY_BUDGET_MS) break;
     const seen = db.prepare('INSERT OR IGNORE INTO seen (agent_id, mint, ts) VALUES (?,?,?)').run(a.id, cand.mint, now());
     if (seen.changes === 0) continue;
     processed++;
-    const snap = await market.snapshot(cand.mint, needed, cand).catch(() => null);
-    if (!snap) { logDecision(db, a.id, 'skip', 'No data: token lookup failed', { mint: cand.mint }); continue; }
+    let snapErr: unknown = null;
+    const snap = await market.snapshot(cand.mint, needed, cand).catch(e => { snapErr = e; return null; });
+    if (!snap) {
+      // data providers are saturated right now: not a verdict on the coin, look at it again next tick
+      if (isBusy(snapErr)) { db.prepare('DELETE FROM seen WHERE agent_id = ? AND mint = ?').run(a.id, cand.mint); break; }
+      logDecision(db, a.id, 'skip', 'No data: token lookup failed', { mint: cand.mint }); continue;
+    }
     const symbol = snap.symbol ?? undefined;
     const v = evaluateEntry(rules, snap);
     // brand-new coins are often not indexed yet: retry a few ticks before a final "no data" skip
@@ -157,7 +177,10 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
       try { d.onTrade?.({ agent: a, side: 'buy', mint: cand.mint, symbol: symbol ?? null, lamports: fill.lamports, qty: fill.qty, tx: fill.tx }); } catch { /* copier logs its own errors */ }
       slots--; free -= fill.lamports;
     } catch (e) {
-      logDecision(db, a.id, 'error', `Buy failed: ${String((e as Error).message).slice(0, 200)}`, { mint: cand.mint, symbol });
+      // no route yet (brand-new coin not routable) is a market fact, not a platform error (errors feed the alerts)
+      if (/jupiter_400_/.test(String((e as Error)?.message))) logDecision(db, a.id, 'skip', 'No route to buy this coin yet', { mint: cand.mint, symbol });
+      else if (isBusy(e)) db.prepare('DELETE FROM seen WHERE agent_id = ? AND mint = ?').run(a.id, cand.mint);
+      else logDecision(db, a.id, 'error', `Buy failed: ${String((e as Error).message).slice(0, 200)}`, { mint: cand.mint, symbol });
     }
   }
 }
@@ -176,22 +199,30 @@ export class AgentScheduler {
   constructor(deps: RunnerDeps) { this.deps = deps; }
   start(intervalMs = config.tickMs) {
     if (this.timer) return;
+    schedulerStats.startedAt = Date.now();
     this.timer = setInterval(() => void this.tickAll(), intervalMs);
     void this.tickAll();
   }
   stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }
   async tickAll() {
-    if (this.busy) return;
+    if (this.busy) { schedulerStats.overlaps++; return; }
     this.busy = true;
+    const t0 = Date.now();
     try {
       // private agents only trade while their update is not switched off (off = it does not exist,
       // and the owner could not see or stop it)
       const privOff = getSettings(this.deps.db).hiddenFeatures.privateAgents === 'off';
       const agents = (this.deps.db.prepare("SELECT * FROM agents WHERE status = 'live'").all() as unknown as AgentRow[]).filter(a => !(privOff && a.mode === 'private'));
       await Promise.all(agents.map(a => tickAgent(a, this.deps).catch(e => {
+        schedulerStats.tickErrors++;
         logDecision(this.deps.db, a.id, 'error', `Tick failed: ${String((e as Error).message).slice(0, 200)}`);
       })));
-    } finally { this.busy = false; }
+      schedulerStats.agents = agents.length;
+    } finally {
+      this.busy = false;
+      const ms = Date.now() - t0;
+      Object.assign(schedulerStats, { lastTickAt: Date.now(), lastTickMs: ms, maxTickMs: Math.max(schedulerStats.maxTickMs, ms), ticks: schedulerStats.ticks + 1 });
+    }
   }
 }
 

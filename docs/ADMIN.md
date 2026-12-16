@@ -35,6 +35,11 @@ unlimited). The first tier is the base one and starts at $0.
 **monitor**: balances of service wallets (executor, treasury, spending) with low-balance flags, API and AI spend per
 provider and day, trade and payout errors, alerts. *Send test alert* checks Telegram delivery.
 
+**Settings > alerts** (thresholds of the monitor and of the 5-minute watchdog, applied at once):
+`executorMinLamports` = gas threshold of the executor on mainnet (default 0.3 SOL), `spendMinLamports` = spending wallet
+(0.5 SOL, read on mainnet, alerted in mainnet mode), `lowBalanceLamports` = treasury and the devnet executor (0.005 SOL),
+`loopStaleSeconds` = agent loop without a finished round (180 s). How the defaults were chosen: `docs/MAINNET-SWITCH.md`.
+
 **treasury**: ledger of the platform buckets (platform token buyback, daily prize), manual credit of SOL already in the
 treasury wallet to a bucket, jobs to run now (economy, prize, platform burn, snapshot).
 

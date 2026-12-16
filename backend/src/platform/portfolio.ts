@@ -29,6 +29,7 @@ export function walletKeypair(w: WalletRow): Keypair { return keypairFrom(w.enc_
 export function logWalletEvent(db: DB, w: Pick<WalletRow, 'id' | 'user_id'>, kind: string, e: { lamports?: bigint | number | null; mint?: string | null; tokenAmount?: string | null; counterparty?: string | null; tx?: string | null; status?: string; note?: string | null } = {}) {
   db.prepare('INSERT INTO wallet_events (wallet_id, user_id, ts, kind, amount_lamports, mint, token_amount, counterparty, tx, status, note) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
     .run(w.id, w.user_id, Date.now(), kind, e.lamports == null ? null : Number(e.lamports), e.mint ?? null, e.tokenAmount ?? null, e.counterparty ?? null, e.tx ?? null, e.status ?? 'ok', e.note ?? null);
+  invalidateWalletView(w.id);
 }
 
 function insertWallet(db: DB, userId: string, kp: Keypair, origin: 'generated' | 'imported', label: string): WalletRow {
@@ -73,11 +74,22 @@ export function archiveWallet(db: DB, userId: string, walletId: string) {
   db.prepare('UPDATE wallets SET archived = 1 WHERE id = ?').run(w.id);
 }
 
+// Balances shown in the portfolio: 3 RPC calls per wallet. Under load (30 users polling) that alone
+// saturated the RPC limit, so the view is cached 5 s per wallet and dropped on every wallet action
+// (logWalletEvent). Checks before transfers always read fresh balances (solBalance directly).
+const viewCache = new Map<string, { at: number; p: Promise<[number | null, Awaited<ReturnType<typeof tokenBalances>> | null]> }>();
+export function invalidateWalletView(walletId: string) { viewCache.delete(walletId); }
 export async function walletView(w: WalletRow, withTokens = true) {
-  const [sol, tokens] = await Promise.all([
-    solBalance(w.address).catch(() => null),
-    withTokens ? tokenBalances(w.address).catch(() => null) : Promise.resolve(null),
-  ]);
+  let hit = withTokens ? viewCache.get(w.id) : undefined;
+  if (!hit || Date.now() - hit.at > 5_000) {
+    const p = Promise.all([
+      solBalance(w.address).catch(() => null),
+      withTokens ? tokenBalances(w.address).catch(() => null) : Promise.resolve(null),
+    ]);
+    hit = { at: Date.now(), p };
+    if (withTokens) { viewCache.set(w.id, hit); if (viewCache.size > 5000) viewCache.clear(); }
+  }
+  const [sol, tokens] = await hit.p;
   return { id: w.id, address: w.address, label: w.label, origin: w.origin, createdAt: w.created_at, solLamports: sol, tokens };
 }
 

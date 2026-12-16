@@ -1,6 +1,21 @@
-# Chainmind program
+# Chainmind
 
 AI agents with their minds onchain. Write a strategy, launch an agent, nobody can change it.
+
+https://usechainmind.xyz · app: https://app.usechainmind.xyz · docs: https://usechainmind.xyz/docs · API: https://api.usechainmind.xyz/docs
+
+## Repository
+
+| Path | What |
+| --- | --- |
+| `programs/chainmind` (+ `Cargo.toml` at the root) | Solana program (this README below; verified build from this repo) |
+| `backend/` | API, agent engine, platform jobs (Node 24, TypeScript, Fastify, SQLite) |
+| `web/` | web client (React, thin client over the API) |
+| `site/` | landing and the docs site |
+| `infra/` | server provisioning, Caddy, backups, Lighthouse |
+| `docs/` | technical docs: architecture, deploy, environment, admin panel, API |
+
+# Chainmind program
 
 Solana program written with [pinocchio](https://github.com/anza-xyz/pinocchio). No Anchor, no external
 dependencies besides `pinocchio` and `pinocchio-system`.

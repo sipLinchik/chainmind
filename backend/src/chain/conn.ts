@@ -1,0 +1,69 @@
+// Connection, executor key and a small send helper (priority fee, v0 + lookup tables, confirm).
+import { readFileSync } from 'node:fs';
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import type { AddressLookupTableAccount, TransactionInstruction } from '@solana/web3.js';
+import { config, rpcUrl } from '../config.ts';
+import { ERRORS } from './program.ts';
+
+let _conn: Connection | null = null;
+export function conn(): Connection {
+  if (!_conn) _conn = new Connection(rpcUrl(), 'confirmed');
+  return _conn;
+}
+export function programId(): PublicKey { return new PublicKey(config.programId); }
+
+let _exec: Keypair | null = null;
+/** The executor can create agents, trade by the rules and log decisions. It cannot withdraw. */
+export function executor(): Keypair {
+  if (_exec) return _exec;
+  if (!config.executorKeypath) throw new Error('EXECUTOR_KEYPAIR is not set');
+  _exec = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(config.executorKeypath, 'utf8'))));
+  return _exec;
+}
+export function hasExecutor(): boolean {
+  try { executor(); return true; } catch { return false; }
+}
+
+export const explorerTx = (sig: string) => `https://solscan.io/tx/${sig}${config.cluster === 'devnet' ? '?cluster=devnet' : ''}`;
+export const explorerAddr = (a: string) => `https://solscan.io/account/${a}${config.cluster === 'devnet' ? '?cluster=devnet' : ''}`;
+
+const FOREIGN_ERRORS: Record<string, Record<number, string>> = {
+  pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ: { 6009: 'pump.fun fees: SharingConfigAdminRevoked' },
+  '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P': { 6002: 'pump.fun: TooMuchSolRequired', 6003: 'pump.fun: TooLittleSolReceived' },
+};
+export function decodeProgramError(e: unknown): string {
+  const err = e as { message?: string; logs?: string[]; transactionLogs?: string[] };
+  const logs = err?.logs ?? err?.transactionLogs ?? [];
+  const failed = [...logs].reverse().map(l => /^Program (\w+) failed: custom program error: 0x([0-9a-f]+)/i.exec(l)).find(Boolean);
+  // the innermost failing program is the first "failed" line in execution order
+  const first = logs.map(l => /^Program (\w+) failed: custom program error: 0x([0-9a-f]+)/i.exec(l)).find(Boolean) ?? failed;
+  if (first) {
+    const prog = first[1]; const code = parseInt(first[2], 16);
+    if (prog === config.programId) return ERRORS[code] ? `${ERRORS[code]} (${code})` : `chainmind error ${code}`;
+    return FOREIGN_ERRORS[prog]?.[code] ? `${FOREIGN_ERRORS[prog][code]} (${code})` : `${prog.slice(0, 6)}.. error ${code}`;
+  }
+  const s = String(err?.message ?? e);
+  const m = /custom program error: 0x([0-9a-f]+)/i.exec(s);
+  if (!m) return s.slice(0, 300);
+  const code = parseInt(m[1], 16);
+  return ERRORS[code] ? `${ERRORS[code]} (${code}) [program not identified]` : `custom error ${code}`;
+}
+
+export async function sendIxs(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[] } = {}): Promise<string> {
+  const c = conn();
+  const pre = [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: opts.cuLimit ?? 400_000 }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: opts.cuPriceMicro ?? 20_000 }),
+  ];
+  const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash('confirmed');
+  const msg = new TransactionMessage({ payerKey: signers[0].publicKey, recentBlockhash: blockhash, instructions: [...pre, ...ixs] }).compileToV0Message(opts.alts ?? []);
+  const tx = new VersionedTransaction(msg);
+  tx.sign(signers);
+  let raw: Uint8Array;
+  try { raw = tx.serialize(); } catch { throw new Error('transaction too large (serialize overflow)'); }
+  if (raw.length > 1232) throw new Error(`transaction too large: ${raw.length} bytes`);
+  const sig = await c.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 });
+  const res = await c.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
+  if (res.value.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(res.value.err)}`);
+  return sig;
+}

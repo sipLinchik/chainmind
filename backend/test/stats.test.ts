@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { openDb, logDecision } from '../src/db.ts';
 import type { DB } from '../src/db.ts';
 import { buildServer } from '../src/api/server.ts';
+import { updateSettings } from '../src/platform/settings.ts';
 import type { LlmClient } from '../src/ai/openrouter.ts';
 import { platformStats, buckets } from '../src/platform/stats.ts';
 import { finalize } from '../src/strategy/compile.ts';
@@ -74,6 +75,11 @@ test('api: /v1/stats, feed with skips and sell result, platform verification lin
   const p = (await app.inject({ method: 'GET', url: '/v1/platform' })).json();
   assert.match(p.verification.githubUrl, /github\.com\/sipLinchik\/chainmind/);
   assert.match(p.verification.verifiedBuildUrl, /verify\.osec\.io\/status\//);
+  assert.deepEqual(p.token, { ca: null, buyUrl: null }, 'beta: no Buy button');
+  updateSettings(db, { platformTokenCa: 'So11111111111111111111111111111111111111112' }, 'test');
+  const p2 = (await app.inject({ method: 'GET', url: '/v1/platform' })).json();
+  assert.equal(p2.token.buyUrl, 'https://pump.fun/coin/So11111111111111111111111111111111111111112');
+  updateSettings(db, { platformTokenCa: '' }, 'test');
   const lb = (await app.inject({ method: 'GET', url: '/v1/leaderboard?tab=all' })).json();
   for (const r of lb.rows) { assert.ok(Array.isArray(r.spark)); assert.equal(typeof r.copiers, 'number'); assert.ok(r.mode); }
 });

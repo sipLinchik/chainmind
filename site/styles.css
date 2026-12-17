@@ -625,3 +625,6 @@ footer { position: relative; }
 .foot .vbadge { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; height: 30px; padding: 0 12px 0 9px; border-radius: 999px; background: #F2EDFF; color: #6902BF; font-size: 13px; font-weight: 700; transition: background .2s; }
 .foot .vbadge:hover { background: #E3D5FF; }
 .foot .vbadge svg { width: 15px; height: 15px; }
+/* Buy $CHAINMIND: hidden until the CA is live (/v1/platform token.buyUrl, deploy/launch.sh go) */
+[data-buy][hidden] { display: none !important; }
+@media (max-width: 860px) { .nav-r .buy { display: none !important; } }

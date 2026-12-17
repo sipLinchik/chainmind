@@ -41,7 +41,8 @@ case "$cmd" in
       echo $TS > CURRENT
       TAG=$TS docker compose -f compose.yml up -d
       for i in \$(seq 1 30); do curl -fsS http://127.0.0.1:8788/v1/health && break; sleep 1; done; echo; echo stage $TS up"
-    caddy_preview proxy
+    # NO_PREVIEW=1: keep preview.usechainmind.xyz on the design previews (launch stand is served on localhost :8790/:8791)
+    [ "${NO_PREVIEW:-0}" = 1 ] || caddy_preview proxy
     ;;
   seed)
     $SSH "docker exec -e STAGE=1 chainmind-stage node scripts/seed-load-agents.ts ${2:-40} ${3:-1}"

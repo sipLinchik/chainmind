@@ -253,7 +253,7 @@ export default function Create() {
               <p className="mt-1 text-[13px] text-text-tertiary">The bank lives in a program account: nobody can withdraw it, not you and not us. It only trades by the rules, buys back or pays holders. Anyone can top it up.</p>
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <WalletPick label="From wallet" wallets={list} value={walletId} onChange={setWalletId} loading={!wallets.data} />
-                <NumberField label="Amount, SOL" value={bank} onChange={setBank} minValue={0} step={0.1} hint={`From ${minBank} SOL`} formatOptions={{ maximumFractionDigits: 3 }} />
+                <NumberField label="Amount, SOL" value={bank} onChange={setBank} minValue={0} step={0.01} hint={`From ${minBank} SOL`} formatOptions={{ maximumFractionDigits: 3 }} />
               </div>
               <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 {[["Agent bank", `${(fees?.bankBps ?? 5000) / 100}%`, "of creator fees"], [mode === "burn" ? "Buyback & burn" : "Holders", `${(fees?.rewardBps ?? 4000) / 100}%`, "of creator fees"], ["Platform", `${(fees?.platformBps ?? 1000) / 100}%`, "prize + $CHAINMIND burn"]].map(([a, b, c], i) => (

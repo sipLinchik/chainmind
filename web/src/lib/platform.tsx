@@ -13,6 +13,8 @@ export interface Platform {
     leaderboard: { minBankLamports: number; minTradesDay: number; newAgentHours: number };
   };
   verification: { programId: string; githubUrl: string; verifiedBuildUrl: string; buildHash: string; commit: string };
+  /** platform token: CA empty = beta, no Buy button (deploy/launch.sh go / pause) */
+  token?: { ca: string | null; buyUrl: string | null };
 }
 
 const Ctx = createContext<{ p: Platform | null; reload: () => void }>({ p: null, reload: () => {} });
@@ -35,6 +37,7 @@ export function useLinks() {
     github: p?.verification?.githubUrl || GITHUB_URL,
     programId: p?.verification?.programId || PROGRAM_ID,
     verified: p?.verification?.verifiedBuildUrl || VERIFIED_URL,
+    buyUrl: p?.token?.buyUrl || null,
     programUrl: `https://solscan.io/account/${p?.verification?.programId || PROGRAM_ID}${p?.cluster === "devnet" ? "?cluster=devnet" : ""}`,
   };
 }

@@ -38,7 +38,8 @@ export const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFrac
 export const solL = (l: number | string | null | undefined, d = 2) => {
   if (l == null) return "–";
   const v = Number(l) / SOL;
-  if (v !== 0 && Math.abs(v) < 10 ** -d) return `${v.toFixed(9).replace(/0+$/, "")} SOL`;
+  // two significant digits (0.0078 SOL, not 0.007826425 SOL)
+  if (v !== 0 && Math.abs(v) < 10 ** -d) return `${v.toFixed(Math.min(9, Math.ceil(-Math.log10(Math.abs(v))) + 1)).replace(/0+$/, "")} SOL`;
   return `${fmt(v, d)} SOL`;
 };
 export const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;

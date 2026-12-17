@@ -298,6 +298,8 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
     const s = getSettings(db); const admin = hasAdminSession(req);
     return {
       xUrl: process.env.PROJECT_X_URL || null, cluster: config.cluster, execution: config.executionMode, auth: authMode(),
+      // platform token: empty CA = beta (no Buy button anywhere); deploy/launch.sh go / pause sets / clears it
+      token: { ca: s.platformTokenCa || null, buyUrl: s.platformTokenCa ? `https://pump.fun/coin/${s.platformTokenCa}` : null },
       features: visibleFor(db, req), admin,
       // public proof links: source, program, OtterSec verified build (hash of the deployed program = verified build of the commit)
       verification: {

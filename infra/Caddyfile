@@ -2,10 +2,18 @@
 	email admin@usechainmind.xyz
 }
 
+# launch state: deploy/launch.sh go / pause rewrites these two files and reloads Caddy (templates: deploy/launch_remote.py).
+# prelaunch = X-Robots-Tag noindex + /sitemap.xml 404; live = no noindex, sitemap served. api. and preview. stay noindex.
+import /opt/chainmind/infra/seo.caddy
+import /opt/chainmind/infra/seo-stand.caddy
+
+(noindex) {
+	header X-Robots-Tag "noindex, nofollow"
+}
+
 (common) {
 	encode zstd gzip
 	header {
-		X-Robots-Tag "noindex, nofollow"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
@@ -15,6 +23,8 @@
 # landing + user docs (static, released by app/site/deploy.sh); /v1 = same-origin API (docs pages, X link)
 usechainmind.xyz {
 	import common
+	import seo
+	import seo_sitemap
 	# access log: pm catches the X OAuth2 code from /x-callback (bin/x-auth-watch.sh)
 	log {
 		output file /var/lib/caddy/landing.log {
@@ -49,12 +59,14 @@ www.usechainmind.xyz {
 # internal API (backend container on 127.0.0.1:8787)
 api.usechainmind.xyz {
 	import common
+	import noindex
 	reverse_proxy 127.0.0.1:8787
 }
 
 # app: web client (SPA) + same-origin API under /v1 and /docs
 app.usechainmind.xyz {
 	import common
+	import seo
 	handle /v1/* {
 		reverse_proxy 127.0.0.1:8787
 	}
@@ -78,6 +90,7 @@ app.usechainmind.xyz {
 # no-cache on everything: file names are not hashed, design edits must show up on reload (ETag revalidation).
 preview.usechainmind.xyz {
 	import common
+	import noindex
 	header Cache-Control "no-cache"
 	# dashboard mockup: separate release tree (infra/preview-dashboard-deploy.sh), landing releases do not touch it
 	redir /dashboard /dashboard/ 308
@@ -94,6 +107,41 @@ preview.usechainmind.xyz {
 	}
 	handle {
 		root * /opt/chainmind/preview/current
+		file_server
+	}
+}
+
+# launch stand (non-public, localhost only): staging API :8788 + copies of the landing and app, for launch.sh
+# rehearsals with TARGET=stage. Reach it through an SSH tunnel (ssh -L 8790:127.0.0.1:8790 -L 8791:127.0.0.1:8791).
+http://127.0.0.1:8790 {
+	bind 127.0.0.1
+	import common
+	import seo_stand
+	import seo_stand_sitemap
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8788
+	}
+	handle /docs* {
+		root * /opt/chainmind-stage/landing
+		try_files {path} /docs/index.html
+		file_server
+	}
+	handle {
+		root * /opt/chainmind-stage/landing
+		file_server
+	}
+}
+
+http://127.0.0.1:8791 {
+	bind 127.0.0.1
+	import common
+	import seo_stand
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8788
+	}
+	handle {
+		root * /opt/chainmind-stage/web
+		try_files {path} /index.html
 		file_server
 	}
 }

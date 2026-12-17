@@ -425,7 +425,7 @@ function ActionModal({ kind, agent, onClose }: { kind: Exclude<Panel, null>; age
           <div className="flex flex-col gap-3">
             <WalletPick wallets={list} value={walletId} onChange={setWalletId} loading={!wallets.data} />
             <NumberField label={kind === "copy" ? "SOL per trade" : "Amount, SOL"} value={amt} onChange={setAmt} minValue={0} step={0.01} formatOptions={{ maximumFractionDigits: 3 }} />
-            {kind === "copy" && <NumberField label="Total limit, SOL" value={limit} onChange={setLimit} minValue={0} step={0.1} formatOptions={{ maximumFractionDigits: 2 }}
+            {kind === "copy" && <NumberField label="Total limit, SOL" value={limit} onChange={setLimit} minValue={0} step={0.01} formatOptions={{ maximumFractionDigits: 2 }}
               hint={tier ? `Copy fee for your tier (${tier.name}): ${(tier.copyFeeBps ?? 0) / 100}% of each trade, to the $CHAINMIND buyback.` : undefined} />}
             {low && <ErrorLine e={`Not enough SOL: the wallet has ${solL(w!.solLamports, 4)}.`} />}
             <ErrorLine e={err} />

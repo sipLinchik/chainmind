@@ -175,3 +175,6 @@ kbd { font: 600 11px/1 var(--font); color: var(--grey); padding: 3px 5px; border
 
 /* long program id / hash in a table cell wrap on phones instead of scrolling the table */
 .page td code { word-break: break-all; }
+/* Buy $CHAINMIND: hidden until the CA is live (/v1/platform token.buyUrl, deploy/launch.sh go) */
+[data-buy][hidden] { display: none !important; }
+@media (max-width: 860px) { .top-r .buy { display: none !important; } }

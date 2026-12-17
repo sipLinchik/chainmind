@@ -304,3 +304,12 @@
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(collect, 250); });
   addEventListener('load', () => { collect(); setTimeout(collect, 2500); timer = setTimeout(loop, 1200); });
 })();
+
+/* Buy $CHAINMIND: the button shows only once the CA is live (/v1/platform token.buyUrl, set by deploy/launch.sh go). */
+(function () {
+  fetch('/v1/platform', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+    var u = p && p.token && p.token.buyUrl;
+    if (!u) return;
+    document.querySelectorAll('[data-buy]').forEach(function (a) { a.href = u; a.hidden = false; });
+  }).catch(function () {});
+})();

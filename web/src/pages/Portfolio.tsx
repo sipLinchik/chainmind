@@ -175,7 +175,7 @@ function TierCard({ wallets, onChange }: { wallets: WalletV[]; onChange: () => v
           </div>
           <div className="mt-3 flex flex-col gap-2.5 rounded-2xl border border-line p-3 sm:flex-row sm:items-end">
             <div className="flex-1"><WalletPick label="From wallet" wallets={wallets} value={walletId} onChange={setWalletId} /></div>
-            <div className="sm:w-40"><NumberField label="Buy $CHAINMIND, SOL" value={sol} onChange={setSol} minValue={0} step={0.1} formatOptions={{ maximumFractionDigits: 3 }} /></div>
+            <div className="sm:w-40"><NumberField label="Buy $CHAINMIND, SOL" value={sol} onChange={setSol} minValue={0} step={0.01} formatOptions={{ maximumFractionDigits: 3 }} /></div>
             <PillBtn icon={RiVipCrownLine} variant="brand" disabled={busy || !walletId || !(sol > 0)} onClick={() => void buy()}>{busy ? "Swapping…" : "Buy"}</PillBtn>
           </div>
           <ErrorLine className="mt-2" e={err} />

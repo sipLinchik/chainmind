@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
 import {
   RiNotification3Line, RiMoonLine, RiSunLine, RiMenuLine, RiCloseLine, RiWallet3Line,
-  RiFileCopyLine, RiShieldKeyholeLine, RiLogoutBoxRLine, RiBookOpenLine, RiArrowDownSLine, RiUserStarLine, RiLoginBoxLine, RiGithubFill, RiShieldCheckLine,
+  RiFileCopyLine, RiShieldKeyholeLine, RiLogoutBoxRLine, RiBookOpenLine, RiArrowDownSLine, RiUserStarLine, RiLoginBoxLine, RiGithubFill, RiShieldCheckLine, RiFireLine,
 } from "@remixicon/react";
 import { Dropdown, DropdownTrigger, DropdownPopover, DropdownItem, DropdownGroup, DropdownDivider } from "@/components/base/dropdown/dropdown";
 import { NotificationCenter } from "@/components/application/notification-center/notification-center";
@@ -190,6 +190,7 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
               {n.label}
             </NavLink>
           ))}
+          {links.buyUrl && <a href={links.buyUrl} target="_blank" rel="noreferrer" data-buy className="flex h-9 items-center gap-1.5 rounded-2xl px-3 text-[14px] font-semibold text-accent-600 hover:bg-tile"><RiFireLine className="size-4" />Buy $CHAINMIND</a>}
           <a href={DOCS_URL} target="_blank" rel="noreferrer" className="flex h-9 items-center gap-1.5 rounded-2xl px-3 text-[14px] font-semibold text-text-primary hover:bg-tile"><RiBookOpenLine className="size-4" />Docs</a>
           <a href={links.github} target="_blank" rel="noreferrer" className="flex h-9 items-center gap-1.5 rounded-2xl px-3 text-[14px] font-semibold text-text-primary hover:bg-tile"><RiGithubFill className="size-4" />GitHub</a>
           <a href={links.verified} target="_blank" rel="noreferrer" className="flex h-9 items-center gap-1.5 rounded-2xl px-3 text-[14px] font-semibold text-text-primary hover:bg-tile"><RiShieldCheckLine className="size-4" />Program · Verified build</a>
@@ -225,6 +226,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </Link>
           <div className="absolute left-1/2 hidden -translate-x-1/2 lg:block"><NavPills /></div>
           <div className="flex items-center gap-1.5 sm:gap-2.5">
+            {links.buyUrl && <a href={links.buyUrl} target="_blank" rel="noreferrer" data-buy className="hidden h-9 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-ink-text transition hover:opacity-90 md:inline-flex"><RiFireLine className="size-4" />Buy $CHAINMIND</a>}
             <div className="flex items-center gap-1 rounded-full bg-nav p-1">
               <Hint label="Chainmind on X">
                 <a href={links.xUrl} target="_blank" rel="noreferrer" aria-label="Chainmind on X" className={roundBtn}><XIcon className="size-4" /></a>

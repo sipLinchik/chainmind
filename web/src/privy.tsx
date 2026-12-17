@@ -14,18 +14,32 @@ interface Props {
 }
 
 function Inner({ onReady, onSession, onError, children }: Omit<Props, 'appId'>) {
-  const { ready, authenticated, login, logout } = usePrivy();
+  const { ready, authenticated, login, logout, getAccessToken, user } = usePrivy();
   const { identityToken } = useIdentityToken();
-  const { linkTwitter } = useLinkAccount({ onSuccess: () => { if (identityToken) void exchange(identityToken); } });
+  const { linkTwitter } = useLinkAccount({ onSuccess: () => { last.current = null; void exchange(); } });
   const last = useRef<string | null>(null);
-  async function exchange(t: string) {
-    try { const r = await api<{ token: string }>('/v1/auth/privy', { body: { idToken: t } }); await onSession(r.token); }
-    catch (e) { onError((e as Error).message); }
+  // identity token when the dashboard issues it; otherwise the access token (the API looks the user up with the app secret)
+  async function exchange() {
+    try {
+      const accessToken = identityToken ? null : await getAccessToken();
+      if (!identityToken && !accessToken) return;
+      const body = identityToken ? { idToken: identityToken } : { accessToken };
+      const r = await api<{ token: string }>('/v1/auth/privy', { body }); await onSession(r.token);
+    } catch (e) { onError((e as Error).message); }
   }
-  useEffect(() => { if (ready) onReady({ login, logout: () => void logout(), linkX: linkTwitter }); }, [ready, login, logout, linkTwitter, onReady]);
+  // Privy hook functions are not referentially stable: hand stable wrappers to the parent once (else an update loop)
+  const fns = useRef({ login, logout, linkTwitter });
+  fns.current = { login, logout, linkTwitter };
+  const announced = useRef(false);
   useEffect(() => {
-    if (ready && authenticated && identityToken && last.current !== identityToken) { last.current = identityToken; void exchange(identityToken); }
-  }, [ready, authenticated, identityToken]);
+    if (!ready || announced.current) return;
+    announced.current = true;
+    onReady({ login: () => fns.current.login(), logout: () => void fns.current.logout(), linkX: () => fns.current.linkTwitter() });
+  }, [ready, onReady]);
+  useEffect(() => {
+    const key = `${user?.id ?? ''}|${identityToken ?? ''}|${user?.linkedAccounts?.length ?? 0}`;
+    if (ready && authenticated && user && last.current !== key) { last.current = key; void exchange(); }
+  }, [ready, authenticated, identityToken, user]);
   return <>{children}</>;
 }
 

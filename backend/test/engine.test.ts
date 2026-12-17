@@ -271,3 +271,12 @@ test('no Jupiter sell route for a pump.fun curve coin: valued on the curve (pape
     assert.deepEqual(seen, [false, true]); // paper: virtual-reserve value; live: capped by the SOL the curve really holds
   } finally { globalThis.fetch = realFetch; curve.sellValue = realCurve; (config as { jupiterKey: string }).jupiterKey = realKey; }
 });
+
+test('agent trade gas refund: base fee + priority, capped by the program constant', async () => {
+  const { tradeGasLamports } = await import('../src/engine/trader.ts');
+  const { MAX_GAS_PER_TX } = await import('../src/chain/program.ts');
+  assert.equal(tradeGasLamports(600_000, 5_000), 8_000n);
+  assert.equal(tradeGasLamports(600_000, 20_000), 17_000n);
+  assert.equal(tradeGasLamports(600_000, 100_000), MAX_GAS_PER_TX);
+  assert.equal(MAX_GAS_PER_TX, 20_000n);
+});

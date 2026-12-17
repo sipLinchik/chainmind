@@ -10,6 +10,9 @@
 //!   - `SettleProfit` (vault -> reward, only profit above the high-water mark, fixed bps);
 //!   - `PayoutHolders` (reward -> holders of the agent coin, each capped by its pro-rata share);
 //!   - `Burn` (agent coin bought back into the reward pool is burned).
+//!   - `PayGas` (vault -> the config executor, at most `MAX_GAS_PER_TX` lamports, only as the single
+//!     top-level PayGas of a transaction that also carries a `Swap` of the same agent: the network fee
+//!     of that trade, nothing without a trade).
 //! * Anyone can top up the bank: send SOL to the agent `inbox` PDA and call `SweepInbox`.
 
 
@@ -21,7 +24,7 @@ use pinocchio::{
     cpi::{invoke_signed, invoke_signed_with_slice, Seed, Signer},
     error::ProgramError,
     instruction::{InstructionAccount, InstructionView},
-    sysvars::{clock::Clock, rent::Rent, Sysvar},
+    sysvars::{clock::Clock, instructions::Instructions, rent::Rent, Sysvar},
     AccountView, Address, ProgramResult,
 };
 use pinocchio_system::instructions::{CreateAccount, Transfer};
@@ -68,6 +71,8 @@ pub enum CmError {
     Math = 6020,
     BadProgramData = 6021,
     AlreadyInitialized = 6022,
+    GasTooHigh = 6023,
+    GasWithoutSwap = 6024,
 }
 impl From<CmError> for ProgramError {
     fn from(e: CmError) -> Self {
@@ -98,7 +103,12 @@ pub mod ix {
     pub const PAYOUT_HOLDERS: u8 = 11;
     pub const BURN: u8 = 12;
     pub const LOG_DECISIONS: u8 = 13;
+    pub const PAY_GAS: u8 = 14;
 }
+
+/// Hard cap of the network fee one trade may refund to the executor from the agent bank (lamports).
+/// A swap tx costs 5 000 base + up to 600 000 CU x 20 000 micro-lamports = 17 000; not configurable on purpose.
+pub const MAX_GAS_PER_TX: u64 = 20_000;
 
 pub fn process_instruction(program_id: &Address, accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     let (&tag, rest) = data.split_first().ok_or(CmError::InvalidInstruction)?;
@@ -116,6 +126,7 @@ pub fn process_instruction(program_id: &Address, accounts: &mut [AccountView], d
         ix::PAYOUT_HOLDERS => payout_holders(program_id, accounts, rest),
         ix::BURN => burn(program_id, accounts),
         ix::LOG_DECISIONS => log_decisions(program_id, accounts, rest),
+        ix::PAY_GAS => pay_gas(program_id, accounts, rest),
         _ => Err(CmError::InvalidInstruction.into()),
     }
 }
@@ -701,6 +712,54 @@ fn payout_holders(program_id: &Address, accounts: &[AccountView], data: &[u8]) -
     let mut d = agent.try_borrow_mut()?;
     let p = rd_u64(&d, A_PAID_OUT).checked_add(total).ok_or(CmError::Math)?;
     wr_u64(&mut d, A_PAID_OUT, p);
+    Ok(())
+}
+
+/// PayGas: refunds the network fee of an agent trade from the bank to the executor.
+/// accounts: 0 executor (signer, writable, = config executor), 1 config, 2 agent, 3 vault (writable),
+///           4 instructions sysvar. data: u64 lamports (<= MAX_GAS_PER_TX).
+/// Only as a top-level instruction (no CPI), exactly one PayGas of this program per transaction, and the
+/// transaction must carry a top-level Swap of this program for the same agent.
+fn pay_gas(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> ProgramResult {
+    let executor = acc(accounts, 0)?;
+    let cfg = acc(accounts, 1)?;
+    let agent = acc(accounts, 2)?;
+    let vault = acc(accounts, 3)?;
+    let ixs_acc = acc(accounts, 4)?;
+    req!(data.len() == 8, CmError::InvalidInstruction);
+    let lamports = rd_u64(data, 0);
+    req!(lamports > 0 && lamports <= MAX_GAS_PER_TX, CmError::GasTooHigh);
+    require_executor(program_id, &cfg, &executor, true)?;
+    let a = load_agent(program_id, &agent)?;
+    pda_check(&vault, &[SEED_VAULT, agent.address().as_ref(), &[a.vault_bump]], program_id)?;
+    {
+        let ixs = Instructions::try_from(&ixs_acc)?;
+        // the current top-level instruction must be this PayGas (a CPI from another program would show its own ix)
+        let cur = ixs.load_instruction_at(ixs.load_current_index() as usize)?;
+        req!(cur.get_program_id() == program_id && cur.get_instruction_data().first() == Some(&ix::PAY_GAS), CmError::GasWithoutSwap);
+        let mut pay_gas_count = 0usize;
+        let mut has_swap = false;
+        for i in 0..ixs.num_instructions() {
+            let x = ixs.load_instruction_at(i)?;
+            if x.get_program_id() != program_id {
+                continue;
+            }
+            match x.get_instruction_data().first() {
+                Some(&ix::PAY_GAS) => pay_gas_count += 1,
+                Some(&ix::SWAP) => {
+                    if x.num_account_metas() > 2 && &x.get_instruction_account_at(2)?.key == agent.address() {
+                        has_swap = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        req!(pay_gas_count == 1 && has_swap, CmError::GasWithoutSwap);
+    }
+    req!(free_lamports(&vault, rent_min0()?) >= lamports, CmError::InsufficientNative);
+    let bump_b = [a.vault_bump];
+    let seeds = [Seed::from(SEED_VAULT), Seed::from(agent.address().as_ref()), Seed::from(&bump_b)];
+    Transfer { from: &vault, to: &executor, lamports }.invoke_signed(&[Signer::from(&seeds)])?;
     Ok(())
 }
 

@@ -118,7 +118,7 @@ export async function launchAgent(db: DB, id: string, publicBaseUrl: string): Pr
       const platform = treasuryAddress();
       if (!platform) throw new Error('platform wallet is not configured');
       const r = await launchCoin(mint, { name: a.name, symbol: a.ticker, uri: `${publicBaseUrl}/v1/agents/${a.id}/metadata.json` }, pdas,
-        new PublicKey(platform), splitOf(a));
+        new PublicKey(platform), splitOf(a), launch.agentSig);
       launch.coinSig = r.createSig; launch.feeSig = r.feeSig; launch.sharingConfig = r.sharingConfig;
       delete launch.mintSecret;
     }

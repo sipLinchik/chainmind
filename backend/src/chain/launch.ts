@@ -35,19 +35,30 @@ export async function createAgentOnchain(p: CreateAgentParams): Promise<{ sig: s
 export interface CoinMeta { name: string; symbol: string; uri: string }
 
 /** Creates the pump.fun coin and fixes the fee split. Two transactions (no lookup table needed). */
-export async function launchCoin(mint: Keypair, meta: CoinMeta, pdas: cm.AgentPdas, platformWallet: PublicKey, split: FeeSplit): Promise<{ createSig: string; feeSig: string; sharingConfig: string }> {
+export async function launchCoin(mint: Keypair, meta: CoinMeta, pdas: cm.AgentPdas, platformWallet: PublicKey, split: FeeSplit, agentSig?: string): Promise<{ createSig: string; feeSig: string; sharingConfig: string }> {
   const ex = executor();
   const createIx = await PUMP_SDK.createV2Instruction({ mint: mint.publicKey, name: meta.name.slice(0, 32), symbol: meta.symbol.slice(0, 10), uri: meta.uri,
     creator: ex.publicKey, user: ex.publicKey, mayhemMode: false });
   const cfgIx = await PUMP_SDK.createFeeSharingConfig({ creator: ex.publicKey, mint: mint.publicKey, pool: null });
-  let createSig: string;
-  try {
-    createSig = await sendIxs([createIx, cfgIx], [ex, mint], { cuLimit: 400_000 });
-  } catch (e) {
-    if (!/too large/.test(String(e))) throw e;
-    // the launcher stays the coin creator between the two txs, nobody else can claim the fees
-    createSig = await sendIxs([createIx], [ex, mint], { cuLimit: 300_000 });
-    await sendIxs([cfgIx], [ex], { cuLimit: 200_000 });
+  const cfgAddr = feeSharingConfigPda(mint.publicKey);
+  // resume after a partial launch: the coin and the sharing config may already exist (never create twice)
+  const [mintInfo, cfgInfo] = await Promise.all([conn().getAccountInfo(mint.publicKey), conn().getAccountInfo(cfgAddr)]);
+  let createSig = 'existing';
+  if (!mintInfo) {
+    try {
+      createSig = await sendIxs([createIx, cfgIx], [ex, mint], { cuLimit: 400_000 });
+    } catch (e) {
+      if (!/too large/.test(String(e))) throw e;
+      // the launcher stays the coin creator between the two txs, nobody else can claim the fees
+      createSig = await sendIxs([createIx], [ex, mint], { cuLimit: 300_000 });
+      await sendIxs([cfgIx], [ex], { cuLimit: 200_000 });
+    }
+  } else {
+    if (!cfgInfo) await sendIxs([cfgIx], [ex], { cuLimit: 200_000 });
+    // the create tx of the existing coin = the oldest signature of the mint (shown on the agent page)
+    // (the agent account tx also names the mint: skip it)
+    const sigs = (await conn().getSignaturesForAddress(mint.publicKey, { limit: 1000 }).catch(() => [])).filter(s => s.signature !== agentSig && !s.err);
+    if (sigs.length) createSig = sigs[sigs.length - 1].signature;
   }
   const shareholders = [
     { address: pdas.inbox, shareBps: split.bankBps },
@@ -62,8 +73,17 @@ export async function launchCoin(mint: Keypair, meta: CoinMeta, pdas: cm.AgentPd
   shareholders.splice(0, shareholders.length, ...merged.values());
   const updIx = await PUMP_SDK.updateFeeSharesV2({ authority: ex.publicKey, mint: mint.publicKey, currentShareholders: [ex.publicKey],
     newShareholders: shareholders, quoteMint: NATIVE_MINT, quoteTokenProgram: TOKEN_PROGRAM_ID });
-  const feeSig = await sendIxs([updIx], [ex], { cuLimit: 200_000 });
-  return { createSig, feeSig, sharingConfig: feeSharingConfigPda(mint.publicKey).toBase58() };
+  // mainnet pump: creator fees accrued since the create must be swept to the sharing config before the shares change
+  // (CreatorFeesNotSwept otherwise); same tx, so nothing can slip in between
+  const sweepIx = await PUMP_SDK.sweepCreatorFeeInstruction({ payer: ex.publicKey, mint: mint.publicKey, creator: cfgAddr, quoteMint: NATIVE_MINT });
+  let feeSig: string;
+  try {
+    feeSig = await sendIxs([sweepIx, updIx], [ex], { cuLimit: 400_000 });
+  } catch (e) {
+    if (/AdminRevoked|already/i.test(String(e))) throw e;
+    feeSig = await sendIxs([updIx], [ex], { cuLimit: 300_000 });   // clusters where the sweep is not needed / not possible
+  }
+  return { createSig, feeSig, sharingConfig: cfgAddr.toBase58() };
 }
 
 export interface SharingInfo { adminRevoked: boolean; shareholders: { address: string; shareBps: number }[] }

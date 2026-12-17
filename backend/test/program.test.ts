@@ -137,7 +137,7 @@ test('rules immutability: no instruction rewrites rules, unknown instructions re
   const snap = () => { const d = accData(pdas.agent); return Buffer.concat([d.subarray(0, cm.IMMUTABLE_END), d.subarray(cm.AGENT_HEADER_LEN)]); };
   const before0 = snap();
   // every tag that is not an instruction fails
-  for (let tag = 14; tag < 256; tag++) {
+  for (let tag = cm.IX.PAY_GAS + 1; tag < 256; tag++) {
     const r = send([new TransactionInstruction({ programId, keys: [{ pubkey: pdas.agent, isSigner: false, isWritable: true }, { pubkey: executor.publicKey, isSigner: true, isWritable: true }], data: Buffer.from([tag, ...rulesBytes('x')]) })], [executor]);
     expectErr(r, 6000, `tag ${tag}`);
   }
@@ -147,7 +147,7 @@ test('rules immutability: no instruction rewrites rules, unknown instructions re
   expectOk(send([cm.ixLogDecisions(programId, executor.publicKey, id, cm.sha256('batch1'), 10)], [executor]));
   expectErr(send([cm.ixSettleProfit(programId, id)], [attacker]), 6018);
   // instructions of other tags with forged data aimed at the agent account
-  for (const tag of [cm.IX.SET_EXECUTOR, cm.IX.SET_ADMIN, cm.IX.SET_PAUSED, cm.IX.INIT_CONFIG]) {
+  for (const tag of [cm.IX.SET_EXECUTOR, cm.IX.SET_ADMIN, cm.IX.SET_PAUSED, cm.IX.INIT_CONFIG, cm.IX.PAY_GAS]) {
     const r = send([new TransactionInstruction({ programId, keys: [{ pubkey: creator.publicKey, isSigner: true, isWritable: true }, { pubkey: pdas.agent, isSigner: false, isWritable: true }, { pubkey: attacker.publicKey, isSigner: false, isWritable: false }], data: Buffer.from([tag, 1]) })], [creator]);
     assert.equal(r.ok, false, `tag ${tag} must fail on agent account`);
   }
@@ -183,8 +183,34 @@ function swapEnv(mode: cm.CoinMode = 'burn', opts: Partial<cm.CreateAgentArgs> =
   const dex = (data: Buffer, programIdOverride = cm.JUPITER_V6) => new TransactionInstruction({ programId: programIdOverride, keys, data });
   const swap = (side: 'buy' | 'sell', amountIn: bigint, minOut: bigint, data: Buffer, signer = executor, programIdOverride?: PublicKey) =>
     send([cm.ixSwap({ programId, executor: signer.publicKey, id: ag.id, side, source: 'vault', amountIn, minOut, tokenAccount: vaultTok, dexIx: dex(data, programIdOverride) })], [signer, pool]);
-  return { ...ag, mint, vaultTok, vaultWsol, poolTa, vaultOther, attackerTa, swap, dex };
+  const swapIx = (side: 'buy' | 'sell', amountIn: bigint, minOut: bigint, data: Buffer) =>
+    cm.ixSwap({ programId, executor: executor.publicKey, id: ag.id, side, source: 'vault', amountIn, minOut, tokenAccount: vaultTok, dexIx: dex(data) });
+  return { ...ag, mint, vaultTok, vaultWsol, poolTa, vaultOther, attackerTa, swap, swapIx, dex };
 }
+
+test('pay gas: refund only with a swap of the same agent, once per tx, hard cap, executor only', () => {
+  const e = swapEnv('burn');
+  const other = swapEnv('holders');
+  const buy = () => e.swapIx('buy', SOL / 100n, 1n, Buffer.concat([op.sys(0, 1, SOL / 100n), op.tok(2, 3, 1, 4, 10n)]));
+  const gas = (l: bigint, signer = executor) => cm.ixPayGas(programId, signer.publicKey, e.id, l);
+  // honest: swap + refund of its fee
+  const v0 = lamports(e.pdas.vault), x0 = lamports(executor.publicKey);
+  expectOk(send([buy(), gas(15_000n)], [executor, pool]), 'swap + pay gas');
+  assert.equal(lamports(e.pdas.vault), v0 - SOL / 100n - 15_000n);
+  assert.equal(lamports(executor.publicKey), x0 + 15_000n - 10_000n); // 2 signatures x 5000 fee paid by the executor
+  // attacks
+  expectErr(send([gas(15_000n)], [executor]), 6024, 'pay gas without swap');
+  expectErr(send([buy(), gas(10_000n), gas(10_000n)], [executor, pool]), 6024, 'pay gas twice in one tx');
+  expectErr(send([buy(), gas(cm.MAX_GAS_PER_TX + 1n)], [executor, pool]), 6023, 'above the hard cap');
+  expectErr(send([buy(), gas(0n)], [executor, pool]), 6023, 'zero');
+  expectErr(send([buy(), gas(10_000n, attacker)], [executor, pool, attacker]), 6002, 'foreign signer');
+  const otherBuy = other.swapIx('buy', SOL / 100n, 1n, Buffer.concat([op.sys(0, 1, SOL / 100n), op.tok(2, 3, 1, 4, 10n)]));
+  expectErr(send([otherBuy, gas(10_000n)], [executor, pool]), 6024, 'swap of another agent');
+  // the refund goes only to the config executor: a different account in slot 0 fails as NotExecutor
+  const bad = gas(10_000n); bad.keys[0] = { pubkey: attacker.publicKey, isSigner: true, isWritable: true };
+  expectErr(send([buy(), bad], [executor, pool, attacker]), 6002, 'refund to someone else');
+  assert.equal(lamports(e.pdas.vault), v0 - SOL / 100n - 15_000n, 'failed attempts moved nothing');
+});
 
 test('swap: honest buy and sell pass, bank and tokens move as expected', () => {
   const e = swapEnv('burn');

@@ -16,8 +16,11 @@ export const PUMP_AMM = new PublicKey('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfX
 export const IX = {
   INIT_CONFIG: 0, SET_EXECUTOR: 1, SET_PAUSED: 2, SET_ADMIN: 3, CREATE_AGENT: 4, SWEEP_INBOX: 5,
   ENSURE_ATA: 6, WRAP: 7, CLOSE_TOKEN_ACCOUNT: 8, SWAP: 9, SETTLE_PROFIT: 10, PAYOUT_HOLDERS: 11,
-  BURN: 12, LOG_DECISIONS: 13,
+  BURN: 12, LOG_DECISIONS: 13, PAY_GAS: 14,
 } as const;
+/** Hard cap in the program (MAX_GAS_PER_TX): network fee one trade may refund to the executor from the bank. */
+export const MAX_GAS_PER_TX = 20_000n;
+export const SYSVAR_INSTRUCTIONS = new PublicKey('Sysvar1nstructions1111111111111111111111111');
 
 export const MODE = { burn: 0, holders: 1, private: 2 } as const;
 export type CoinMode = keyof typeof MODE;
@@ -30,6 +33,7 @@ export const ERRORS: Record<number, string> = {
   6010: 'NotWhitelisted', 6011: 'BadTokenAccount', 6012: 'TradeTooLarge', 6013: 'SpentTooMuch',
   6014: 'ReceivedTooLittle', 6015: 'ForeignBalanceDecreased', 6016: 'OverShare', 6017: 'DuplicateHolder',
   6018: 'NothingToDo', 6019: 'InsufficientNative', 6020: 'Math', 6021: 'BadProgramData', 6022: 'AlreadyInitialized',
+  6023: 'GasTooHigh', 6024: 'GasWithoutSwap',
 };
 
 export const AGENT_HEADER_LEN = 304;
@@ -126,6 +130,12 @@ export function ixSwap(a: SwapArgs) {
   return ix(a.programId, [r(a.executor, true), r(configPda(a.programId)), r(p.agent), w(auth), w(a.wsolAccount ?? ata(auth, WSOL_MINT)),
     w(a.tokenAccount), r(a.dexIx.programId), ...inner],
   Buffer.concat([u8(IX.SWAP), u8(SIDE[a.side]), u8(SOURCE[a.source]), u64(a.amountIn), u64(a.minOut), Buffer.from(a.dexIx.data)]));
+}
+/** PayGas: refund the network fee of the Swap in the same tx from the agent bank to the executor (<= MAX_GAS_PER_TX). */
+export function ixPayGas(programId: PublicKey, executor: PublicKey, id: PublicKey, lamports: bigint) {
+  const p = agentPdas(programId, id);
+  return ix(programId, [w(executor, true), r(configPda(programId)), r(p.agent), w(p.vault), r(SYSVAR_INSTRUCTIONS), r(SystemProgram.programId)],
+    Buffer.concat([u8(IX.PAY_GAS), u64(lamports)]));
 }
 export function ixSettleProfit(programId: PublicKey, id: PublicKey, vaultWsol?: PublicKey | null) {
   const p = agentPdas(programId, id);

@@ -117,9 +117,21 @@ export async function verifyPrivyJwt(token: string): Promise<Record<string, unkn
   if (typeof claims.exp === 'number' && claims.exp * 1000 < Date.now()) throw new AuthError(401, 'Privy token expired');
   return claims;
 }
-/** Identity token: Solana wallet (required) and X account (optional) from linked_accounts. */
-export async function privyIdentity(idToken: string): Promise<{ privyId: string; wallet: string; xHandle: string | null; xId: string | null }> {
+/** Identity token: Solana wallet (required) and X account (optional) from linked_accounts.
+ *  Access token (when identity tokens are off in the Privy dashboard): verified the same way, then the linked
+ *  accounts come from the Privy REST API with the app secret (PRIVY_APP_SECRET). */
+export async function privyIdentity(idToken: string, kind: 'id' | 'access' = 'id'): Promise<{ privyId: string; wallet: string; xHandle: string | null; xId: string | null }> {
   const c = await verifyPrivyJwt(idToken);
+  if (kind === 'access') {
+    const secret = env('PRIVY_APP_SECRET');
+    if (!secret) throw new AuthError(400, 'identity token required');
+    const r = await fetch(`https://auth.privy.io/api/v1/users/${encodeURIComponent(String(c.sub))}`, {
+      headers: { authorization: `Basic ${Buffer.from(`${env('PRIVY_APP_ID')}:${secret}`).toString('base64')}`, 'privy-app-id': env('PRIVY_APP_ID') },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) throw new AuthError(503, 'Privy user lookup failed');
+    c.linked_accounts = ((await r.json()) as { linked_accounts?: unknown }).linked_accounts ?? [];
+  }
   const linked = (typeof c.linked_accounts === 'string' ? JSON.parse(c.linked_accounts) : c.linked_accounts ?? []) as Record<string, string>[];
   const sol = linked.find(a => a.type === 'wallet' && (a.chain_type === 'solana'));
   if (!sol) throw new AuthError(400, 'connect a Solana wallet to sign in');

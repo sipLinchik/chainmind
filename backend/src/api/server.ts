@@ -20,7 +20,7 @@ import { getSettings, featureVisible } from '../platform/settings.ts';
 import { tierFor } from '../platform/token.ts';
 import { mustWallet, walletKeypair, logWalletEvent } from '../platform/portfolio.ts';
 import { solBalance, transferSol } from '../chain/wallet.ts';
-import { explorerTx } from '../chain/conn.ts';
+import { explorerTx, executor, hasExecutor } from '../chain/conn.ts';
 import { registerUploads } from './uploads.ts';
 import { registerHidden, assertPrivateLimit } from './hidden.ts';
 import { registerDocs } from './docs.ts';
@@ -223,8 +223,20 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
         const owner = c.user ?? (a0.owner_user_id ? db.prepare('SELECT * FROM users WHERE id = ?').get(a0.owner_user_id) as unknown as UserRow : null);
         if (!owner) throw new HttpError(400, 'agent has no owner wallet list');
         wallet = mustWallet(db, owner.id, body.walletId);
+        // launch fee: the creator pays the launch cost (coin, accounts, fees) to the platform executor, once per agent
+        const launch0 = JSON.parse(a0.launch_json) as Record<string, string>;
+        const fee = launch0.launchFeeTx ? 0n : BigInt(getSettings(db).agents.launchFeeLamports);
         const bal = BigInt(await solBalance(wallet.address));
-        if (bal < BigInt(body.bankLamports) + 2_000_000n) throw new HttpError(400, `not enough SOL in the wallet: ${(Number(bal) / 1e9).toFixed(4)} SOL`);
+        const need = BigInt(body.bankLamports) + fee + 2_000_000n;
+        if (bal < need) throw new HttpError(400, `not enough SOL in the wallet: ${(Number(bal) / 1e9).toFixed(4)} SOL, needed ${(Number(need) / 1e9).toFixed(4)} SOL (bank + launch fee + network fees)`);
+        if (fee > 0n && hasExecutor()) {
+          let tx: string;
+          try { tx = await transferSol(walletKeypair(wallet), executor().publicKey.toBase58(), fee); }
+          catch (e) { throw new HttpError(502, `launch fee payment failed: ${String((e as Error).message).slice(0, 150)}`); }
+          launch0.launchFeeTx = tx; launch0.launchFeeLamports = fee.toString();
+          db.prepare('UPDATE agents SET launch_json = ? WHERE id = ?').run(JSON.stringify(launch0), a0.id);
+          logWalletEvent(db, wallet, 'launch_fee', { lamports: fee, counterparty: executor().publicKey.toBase58(), tx, note: `launch fee of ${a0.name}` });
+        }
       }
       const a = await launchAgent(db, a0.id, deps.publicBaseUrl);
       let funding: { tx: string; explorer: string } | { error: string } | null = null;

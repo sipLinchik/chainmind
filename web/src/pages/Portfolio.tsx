@@ -121,6 +121,7 @@ function Withdraw({ w, onDone }: { w: WalletV; onDone: () => void }) {
       const amount = max ? 'max' : mint ? String(BigInt(Math.round(Number(amt) * 10 ** (tok?.decimals ?? 0)))) : String(toLamports(amt));
       setOk(await api(`/v1/portfolio/wallets/${w.id}/withdraw`, { body: { to: to.trim(), mint: mint || null, amount } }));
       onDone();
+      setTimeout(onDone, 4000);   // the RPC may still return the pre-transfer balance for a moment
     } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   }

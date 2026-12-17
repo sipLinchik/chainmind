@@ -29,7 +29,11 @@ export default function Create() {
   const [walletId, setWalletId] = useState('');
   const [bank, setBank] = useState('0.1');
   const [confirm, setConfirm] = useState(false);
+  // a failed launch is retried on the same draft (no second agent, the launch fee is not charged twice)
+  const [draftId, setDraftId] = useState<string | null>(null);
+  useEffect(() => { setDraftId(null); }, [text, coin, parent.data?.id]);
   const isPrivate = coin.mode === 'private';
+  const launchFee: number = isPrivate ? 0 : (platform.data?.economics?.launchFeeLamports ?? 0);
   const limits = usePoll(() => (me && features.privateAgents ? api('/v1/private/limits') : Promise.resolve(null)), 0, [!!me, !!features.privateAgents]);
   const minBank = (platform.data?.economics?.minStartBankLamports ?? 100_000_000) / 1e9;
   const royaltyBps: number | null = parent.data ? (platform.data?.economics?.forkRoyaltyBps ?? null) : null;
@@ -61,25 +65,26 @@ export default function Create() {
       if (limitReached) p.push(`your tier allows ${limits.data.limit} running private agent${limits.data.limit === 1 ? '' : 's'}: stop one first`);
     } else {
       if (bankL < minBank * 1e9) p.push(`starting bank at least ${minBank} SOL`);
-      if (wallet && wallet.solLamports != null && wallet.solLamports < bankL + 2_000_000) p.push(`wallet has ${fmtSol(wallet.solLamports, 3)}: top it up`);
+      if (wallet && wallet.solLamports != null && wallet.solLamports < bankL + launchFee + 2_000_000) p.push(`wallet has ${fmtSol(wallet.solLamports, 3)}, needs ${fmtSol(bankL + launchFee + 2_000_000, 3)} (bank + launch fee + network fees): top it up`);
     }
     return p;
-  }, [preview, coin, walletId, bankL, minBank, wallet, isPrivate, limitReached, limits.data]);
+  }, [preview, coin, walletId, bankL, minBank, wallet, isPrivate, limitReached, limits.data, launchFee]);
 
   async function launch() {
     setErr(null); setBusy('launch');
     try {
       const fields = { strategy: text, name: coin.name.trim(), ticker: coin.ticker, description: coin.description || undefined, imageUrl: coin.imageUrl || undefined, mode: coin.mode };
-      const draft = parent.data
+      const draft = draftId ? { id: draftId } : parent.data
         ? await api(`/v1/agents/${parent.data.id}/fork`, { body: fields })
         : await api('/v1/agents', { body: isPrivate ? { ...fields, walletId } : fields });
+      setDraftId(draft.id);
       const live = await api(`/v1/agents/${draft.id}/launch`, { body: isPrivate ? {} : { walletId, bankLamports: bankL } });
       nav(`/agent/${live.id}?launched=1${live.funding?.error ? '&fundErr=1' : ''}`);
     } catch (e) { setErr((e as Error).message); setConfirm(false); }
     setBusy(null);
   }
 
-  if (!me) return <Card title="Create agent"><p>Sign in with your Solana wallet to create an agent. Creating an agent is free; you only fund its starting bank.</p><button onClick={() => void login()}>Sign in</button></Card>;
+  if (!me) return <Card title="Create agent"><p>Sign in with your Solana wallet to create an agent. You fund its starting bank and pay a small launch fee for the coin and onchain accounts.</p><button onClick={() => void login()}>Sign in</button></Card>;
   if (forkId && platform.data && !features.forkRoyalties) return <div className="empty">Page not found. <Link to="/">Back to agents</Link></div>;
 
   return (
@@ -153,7 +158,15 @@ export default function Create() {
         <Card title="Confirm launch">
           {isPrivate
             ? <p>The rules go onchain and can never be changed. <b>{coin.name}</b> starts trading the wallet you chose. You can stop it at any time.</p>
-            : <p>The rules go onchain and can never be changed. The coin <b>${coin.ticker}</b> launches on pump.fun in <b>{coin.mode}</b> mode and {fmtSol(bankL, 3)} goes to the agent bank.{parent.data && royaltyBps != null && <> {royaltyBps / 100}% of its creator fees go to the author of {parent.data.name}.</>}</p>}
+            : <>
+              <p>The rules go onchain and can never be changed. The coin <b>${coin.ticker}</b> launches on pump.fun in <b>{coin.mode}</b> mode.{parent.data && royaltyBps != null && <> {royaltyBps / 100}% of its creator fees go to the author of {parent.data.name}.</>}</p>
+              <div className="kv">
+                <span>Starting bank (goes to the agent)</span><b>{fmtSol(bankL, 3)}</b>
+                {launchFee > 0 && <><span>Launch fee (coin and onchain accounts)</span><b>{fmtSol(launchFee, 4)}</b></>}
+                <span>Total from the wallet</span><b>{fmtSol(bankL + launchFee, 4)}</b>
+              </div>
+              <div className="muted small">Network fees of the agent trades are paid from its bank.</div>
+            </>}
           <div className="row"><button disabled={busy === 'launch'} onClick={() => void launch()}>{busy === 'launch' ? 'Launching… (up to a minute)' : 'Confirm and launch'}</button><button className="ghost" onClick={() => setConfirm(false)}>Back</button></div>
         </Card>
       )}

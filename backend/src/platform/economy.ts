@@ -13,7 +13,8 @@ import type { Holder } from './economics.ts';
 import { recordFeeIncome, treasuryAddress } from './treasury.ts';
 import { alertAdmin } from './usage.ts';
 import * as cm from '../chain/program.ts';
-import { conn, executor, hasExecutor, programId, sendIxs, decodeProgramError } from '../chain/conn.ts';
+import { conn, executor, hasExecutor, programId, sendIxs, decodeProgramError, priorityFees } from '../chain/conn.ts';
+import { sendAgentTrade } from '../engine/trader.ts';
 import { distributeFees } from '../chain/launch.ts';
 import { pumpBuy, onPumpCurve, jupiterSwap } from '../chain/swaps.ts';
 import { config } from '../config.ts';
@@ -100,7 +101,8 @@ export async function rewardByMode(db: DB, a: AgentRow): Promise<string> {
       const m = new PublicKey(a.mint);
       const built = (await onPumpCurve(m)) ? await pumpBuy(id, m, spend, 10, spend + 5_000_000n, 'reward')
         : await jupiterSwap(id, 'buy', m, cm.TOKEN_2022_PROGRAM, spend, 1000, 'reward');
-      const buyTx = await sendIxs(built.ixs, [ex], { cuLimit: 600_000, alts: built.alts });
+      // the buyback is a trade of this agent: its network fee is refunded from the agent bank (PayGas)
+      const buyTx = await sendAgentTrade(id, built.ixs, { cuLimit: 600_000, alts: built.alts, cuPriceMicro: priorityFees.defaultMicro });
       const ta = cm.ata(pdas.reward, m, cm.TOKEN_2022_PROGRAM);
       const tokens = BigInt((await c.getTokenAccountBalance(ta)).value.amount);
       const burnTx = await sendIxs([cm.ixBurn(pid, id, m)], [ex], { cuLimit: 40_000 });

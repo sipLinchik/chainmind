@@ -92,12 +92,16 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
     const u = upsertUser(db, b.wallet);
     return { token: signSession({ kind: 'user', uid: u.id, wallet: u.wallet }, 7 * 86_400_000), user: await userView(u) };
   });
-  const PrivyBody = z.object({ idToken: z.string().min(20).max(8000) }).strict();
+  const PrivyBody = z.object({ idToken: z.string().min(20).max(8000).optional(), accessToken: z.string().min(20).max(8000).optional() }).strict();
   app.post('/v1/auth/privy', { schema: { tags: ['auth'], summary: 'Exchange a Privy identity token (Solana wallet + optional X) for a session', body: js(PrivyBody) } }, async (req) => {
     authLimiter.take(`p:${req.ip}`);
     if (authMode() !== 'privy') throw new HttpError(400, 'Privy is not enabled');
     let id: Awaited<ReturnType<typeof privyIdentity>>;
-    try { id = await privyIdentity(PrivyBody.parse(req.body).idToken); } catch (e) { return mapAuth(e); }
+    try {
+      const b = PrivyBody.parse(req.body);
+      if (!b.idToken && !b.accessToken) throw new HttpError(400, 'idToken or accessToken required');
+      id = b.idToken ? await privyIdentity(b.idToken, 'id') : await privyIdentity(b.accessToken!, 'access');
+    } catch (e) { return mapAuth(e); }
     const u = upsertUser(db, id.wallet, { privyId: id.privyId, xHandle: id.xHandle, xId: id.xId });
     return { token: signSession({ kind: 'user', uid: u.id, wallet: u.wallet }, 7 * 86_400_000), user: await userView(u) };
   });
@@ -195,8 +199,9 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
     const min = BigInt(getSettings(db).agents.minStartBankLamports);
     const w = mustWallet(db, u.id, walletId);
     const bal = BigInt(await solBalance(w.address));
-    const need = bank + 2_000_000n;
-    return { ok: bank >= min && bal >= need, minBankLamports: min.toString(), walletLamports: bal.toString(), neededLamports: need.toString(),
+    const fee = BigInt(getSettings(db).agents.launchFeeLamports);
+    const need = bank + fee + 2_000_000n;
+    return { ok: bank >= min && bal >= need, minBankLamports: min.toString(), launchFeeLamports: fee.toString(), walletLamports: bal.toString(), neededLamports: need.toString(),
       error: bank < min ? `starting bank is at least ${Number(min) / 1e9} SOL` : bal < need ? `not enough SOL in the wallet: ${(Number(bal) / 1e9).toFixed(4)} SOL` : null };
   }
   /** Sends the starting bank from a portfolio wallet to the agent deposit address (after launch). */
@@ -274,7 +279,7 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
     return {
       xUrl: process.env.PROJECT_X_URL || null, cluster: config.cluster, execution: config.executionMode, auth: authMode(),
       features: visibleFor(db, req), admin,
-      economics: { fees: s.fees, profitShareBps: s.profitShareBps, platformSplit: s.platformSplit, periods: s.periods, minStartBankLamports: s.agents.minStartBankLamports, leaderboard: s.leaderboard,
+      economics: { fees: s.fees, profitShareBps: s.profitShareBps, platformSplit: s.platformSplit, periods: s.periods, minStartBankLamports: s.agents.minStartBankLamports, launchFeeLamports: s.agents.launchFeeLamports, leaderboard: s.leaderboard,
         ...(visibleFor(db, req).forkRoyalties ? { forkRoyaltyBps: s.forkRoyaltyBps } : {}) },
     };
   });

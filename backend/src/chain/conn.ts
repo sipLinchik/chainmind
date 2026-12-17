@@ -68,6 +68,14 @@ export const priorityFees = { defaultMicro: 1_000, tradeMicro: 5_000, snipeMicro
 export function setPriorityFees(p: Partial<typeof priorityFees>) { Object.assign(priorityFees, p); }
 
 export async function sendIxs(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[] } = {}): Promise<string> {
+  // mainnet RPC pools: the preflight node can lag behind the node that gave the blockhash ("Blockhash not found");
+  // nothing was sent in that case, so a retry with a fresh blockhash is safe
+  for (let attempt = 0; ; attempt++) {
+    try { return await sendIxsOnce(ixs, signers, opts); }
+    catch (e) { if (attempt >= 2 || !/Blockhash not found/i.test(String(e))) throw e; await new Promise(r => setTimeout(r, 800 * (attempt + 1))); }
+  }
+}
+async function sendIxsOnce(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[] }): Promise<string> {
   const c = conn();
   const pre = [
     ComputeBudgetProgram.setComputeUnitLimit({ units: opts.cuLimit ?? 400_000 }),

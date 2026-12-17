@@ -2,6 +2,7 @@
 // paper: fills simulated from live Jupiter quotes; bank = on-chain deposits + realised paper PnL.
 // live:  real swaps through the Chainmind program (pump.fun curve directly, otherwise Jupiter).
 import { PublicKey } from '@solana/web3.js';
+import type { TransactionInstruction, AddressLookupTableAccount } from '@solana/web3.js';
 import type { DB, AgentRow } from '../db.ts';
 import * as jup from '../data/jupiter.ts';
 import * as cm from '../chain/program.ts';
@@ -99,6 +100,24 @@ export class PaperTrader implements Trader {
   }
 }
 
+/** Network fee of one agent trade tx (1 signature + priority), capped by the program's MAX_GAS_PER_TX. */
+export function tradeGasLamports(cuLimit: number, cuPriceMicro: number): bigint {
+  const fee = 5_000n + (BigInt(cuLimit) * BigInt(cuPriceMicro) + 999_999n) / 1_000_000n;
+  return fee < cm.MAX_GAS_PER_TX ? fee : cm.MAX_GAS_PER_TX;
+}
+/** Sends an agent trade and refunds its network fee from the agent bank to the executor in the same tx (PayGas).
+ *  Falls back to the plain trade when the tx would be too large or the program has no PayGas (older deployment). */
+export async function sendAgentTrade(id: PublicKey, ixs: TransactionInstruction[], opts: { cuLimit: number; cuPriceMicro: number; alts?: AddressLookupTableAccount[] }): Promise<string> {
+  const ex = executor();
+  const gas = cm.ixPayGas(programId(), ex.publicKey, id, tradeGasLamports(opts.cuLimit, opts.cuPriceMicro));
+  try {
+    return await sendIxs([...ixs, gas], [ex], opts);
+  } catch (e) {
+    if (!/too large|0x1770\b|custom program error: 0x1770/i.test(String(e))) throw e;
+    return sendIxs(ixs, [ex], opts);
+  }
+}
+
 export class ChainTrader implements Trader {
   readonly mode = 'live' as const;
   async bank(a: AgentRow): Promise<bigint> {
@@ -120,7 +139,7 @@ export class ChainTrader implements Trader {
       ? await pumpBuy(id, m, lamports, slippageBps / 100, maxAmountIn)
       : await jupiterSwap(id, 'buy', m, await tokenProgramOf(m), lamports, slippageBps);
     // buys on the pump curve race snipers: higher priority; everything else minimal-ish
-    const tx = await sendIxs(built.ixs, [executor()], { cuLimit: 600_000, alts: built.alts, cuPriceMicro: built.route === 'pump.fun' ? priorityFees.snipeMicro : priorityFees.tradeMicro });
+    const tx = await sendAgentTrade(id, built.ixs, { cuLimit: 600_000, alts: built.alts, cuPriceMicro: built.route === 'pump.fun' ? priorityFees.snipeMicro : priorityFees.tradeMicro });
     const qty = await tokenBalance(id, m);
     return { qty, lamports: built.amountIn, tx, route: built.route };
   }
@@ -132,7 +151,7 @@ export class ChainTrader implements Trader {
     const built = (await onPumpCurve(m))
       ? await pumpSell(id, m, qty, slippageBps / 100)
       : await jupiterSwap(id, 'sell', m, await tokenProgramOf(m), qty, slippageBps);
-    const tx = await sendIxs(built.ixs, [executor()], { cuLimit: 600_000, alts: built.alts, cuPriceMicro: priorityFees.tradeMicro });
+    const tx = await sendAgentTrade(id, built.ixs, { cuLimit: 600_000, alts: built.alts, cuPriceMicro: priorityFees.tradeMicro });
     const after = await this.bank(a);
     return { qty, lamports: after > before ? after - before : 0n, tx, route: built.route };
   }

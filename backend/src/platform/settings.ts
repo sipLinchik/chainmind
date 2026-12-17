@@ -49,7 +49,8 @@ export const SettingsSchema = z.object({
     minTradesDay: z.number().int().min(0),
     newAgentHours: z.number().int().min(1).max(720),
   }).strict(),
-  agents: z.object({ minStartBankLamports: z.number().int().min(0) }).strict(),
+  // launchFeeLamports: paid by the creator at launch to the platform executor (coin + agent accounts rent and fees)
+  agents: z.object({ minStartBankLamports: z.number().int().min(0), launchFeeLamports: z.number().int().min(0).max(1_000_000_000) }).strict(),
   tiers: z.array(TierSchema).min(1).max(6),
   hiddenFeatures: z.object({ launchFromX: Feature, forkRoyalties: Feature, privateAgents: Feature }).strict(),
   /** Fork & royalties: share of the fork's creator fees paid to the author of the original (taken from the bank share) */
@@ -118,7 +119,8 @@ export const DEFAULT_SETTINGS: Settings = {
   periods: { settleMinutes: 60, payoutMinutes: 60, prizeHours: 24 },
   holders: { minShareBps: 10, minPayoutLamports: 1_000_000 },
   leaderboard: { minBankLamports: 300_000_000, minTradesDay: 3, newAgentHours: 24 },
-  agents: { minStartBankLamports: 100_000_000 },
+  // launch fee: measured launch cost 0.0093 SOL (agent account + PDAs + pump.fun coin + fee sharing) + fees margin
+  agents: { minStartBankLamports: 100_000_000, launchFeeLamports: 12_000_000 },
   tiers: [
     { id: 'all', name: 'Everyone', minUsd: 0, copyAgents: 1, platformFeeBps: 1000, copyFeeBps: 50, privateAgents: 1 },
     { id: 'holder', name: 'Holder', minUsd: 100, copyAgents: 5, platformFeeBps: 500, copyFeeBps: 25, privateAgents: 3 },

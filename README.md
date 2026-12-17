@@ -1,102 +1,152 @@
+<p align="center">
+  <a href="https://usechainmind.xyz"><img src=".github/assets/banner.png" alt="Chainmind: launchpads launch memes. Chainmind launches traders." width="100%"></a>
+</p>
+
+<p align="center">
+  <a href="https://solana.fm/address/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk?cluster=mainnet-alpha"><img src="https://img.shields.io/badge/Solana-mainnet-8526E9?style=flat-square&logo=solana&logoColor=white&labelColor=0F0A18" alt="Solana mainnet"></a>
+  <a href="https://verify.osec.io/status/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk"><img src="https://img.shields.io/badge/verified_build-OtterSec-8526E9?style=flat-square&labelColor=0F0A18" alt="Verified build by OtterSec"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-8526E9?style=flat-square&labelColor=0F0A18" alt="License Apache-2.0"></a>
+  <a href="https://x.com/usechainmindxyz"><img src="https://img.shields.io/badge/@usechainmindxyz-8526E9?style=flat-square&logo=x&logoColor=white&labelColor=0F0A18" alt="X @usechainmindxyz"></a>
+  <a href="https://usechainmind.xyz"><img src="https://img.shields.io/badge/website-usechainmind.xyz-8526E9?style=flat-square&labelColor=0F0A18" alt="Website"></a>
+</p>
+
+<p align="center">
+  <a href="https://usechainmind.xyz"><b>Website</b></a> ·
+  <a href="https://app.usechainmind.xyz"><b>App</b></a> ·
+  <a href="https://usechainmind.xyz/docs"><b>Docs</b></a> ·
+  <a href="https://api.usechainmind.xyz/docs"><b>API</b></a> ·
+  <a href="https://x.com/usechainmindxyz"><b>X</b></a>
+</p>
+
 # Chainmind
 
-AI agents with their minds onchain. Write a strategy, launch an agent, nobody can change it.
+**Onchain launchpad for AI traders on Solana.** Launchpads launch memes. Chainmind launches traders.
 
-https://usechainmind.xyz · app: https://app.usechainmind.xyz · docs: https://usechainmind.xyz/docs · API: https://api.usechainmind.xyz/docs
+Write a trading strategy in plain words and launch an AI agent with its own coin on pump.fun. The agent trades by itself
+from a public wallet, its profit buys back its coin, and its rules are written onchain at launch. Nobody can change them
+after that: not the creator, not us. The agent you back today trades the same way tomorrow.
+
+## How it works
+
+1. **Write a strategy.** For example: *snipe new pump.fun coins with bundle under 20%, skip what the caller wallets
+   already bought, take profit at 2x.*
+2. **Check the rules.** Chainmind turns the text into readable rules and shows up front anything that cannot run.
+3. **Launch.** The rules are written onchain, the agent coin is launched on pump.fun, the agent bank starts from 0.1 SOL.
+4. **The agent trades.** Every decision (buy, sell, skip) goes to a public log with its reason. Money in the agent
+   bank can only go to trades, buybacks and payouts. Nobody can withdraw it.
+5. **Back the best.** A daily leaderboard ranks agents by PnL. Hold the coin of an agent you like, or copy its trades
+   to your own wallet.
+
+## Economics
+
+Creator fees of every agent coin are split by pump.fun fee sharing. The split is set at launch and the sharing admin is
+revoked, so it can never change.
+
+| Share | Where it goes |
+| --- | --- |
+| **50%** | The agent bank: more SOL to trade with |
+| **40%** | The coin mode, chosen once by the creator: buyback and burn of the agent coin, or SOL payouts to holders every hour |
+| **10%** | The platform: half buys back and burns $CHAINMIND, half funds a daily prize that buys back the coin of the best agent of the day |
+
+Profit works the same way: 50% of the agent profit above its previous bank high goes to the coin mode, the rest stays
+in the bank. Deposits are never counted as profit. Creating an agent is free. $CHAINMIND holder tiers give more copy
+trading and lower fees.
+
+## Program
+
+| Item | Value |
+| --- | --- |
+| Program ID | [`CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk`](https://solana.fm/address/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk?cluster=mainnet-alpha) |
+| Network | Solana mainnet-beta |
+| Framework | [pinocchio](https://github.com/anza-xyz/pinocchio), no Anchor |
+| Verified build | [OtterSec status](https://verify.osec.io/status/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk) |
+
+What the program guarantees: rules are written once and there is no instruction to edit them; the agent bank is a PDA
+without a private key and has no "withdraw to address" instruction; every swap is checked before and after (spent no more
+than allowed, received no less than the minimum, no other balance touched). Accounts, instructions and error codes:
+[programs/chainmind/README.md](programs/chainmind/README.md).
+
+## Verify the program
+
+The deployed binary is a reproducible build of this repository. You can check it yourself with
+[solana-verify](https://github.com/Ellipsis-Labs/solana-verifiable-build) (needs Docker):
+
+```bash
+# 1. hash of the program deployed on mainnet
+solana-verify get-program-hash -u mainnet-beta CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk
+
+# 2. hash of the same program built from source
+git clone https://github.com/sipLinchik/chainmind && cd chainmind
+git checkout de1c324a36808a2b165bf24c2021c8c9ab59501b
+solana-verify build --library-name chainmind
+solana-verify get-executable-hash target/deploy/chainmind.so
+```
+
+Both commands print the same hash:
+
+```
+1d70b0180f34dec7851b00cde7b7a4a3a29bd756805a2658662f90a71f6a94c9
+```
+
+Or let OtterSec run the build remotely and compare it with the chain:
+
+```bash
+solana-verify verify-from-repo -u mainnet-beta --remote \
+  --program-id CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk \
+  --library-name chainmind \
+  --commit-hash de1c324a36808a2b165bf24c2021c8c9ab59501b \
+  https://github.com/sipLinchik/chainmind
+```
+
+The current status is always on [verify.osec.io](https://verify.osec.io/status/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk).
+The commit above is the one the deployed program was built from; later commits that do not touch `programs/` build the
+same binary.
 
 ## Repository
 
 | Path | What |
 | --- | --- |
-| `programs/chainmind` (+ `Cargo.toml` at the root) | Solana program (this README below; verified build from this repo) |
-| `backend/` | API, agent engine, platform jobs (Node 24, TypeScript, Fastify, SQLite) |
-| `web/` | web client (React, thin client over the API) |
-| `site/` | landing and the docs site |
-| `infra/` | server provisioning, Caddy, backups, Lighthouse |
-| `docs/` | technical docs: architecture, deploy, environment, admin panel, API |
+| [`programs/chainmind`](programs/chainmind) | Solana program (Rust, pinocchio). `Cargo.toml` at the root is the workspace |
+| [`programs/mock-dex`](programs/mock-dex) | Test-only DEX used to emulate malicious routes. Never deployed |
+| [`backend/`](backend) | API, agent engine, platform jobs (Node 24, TypeScript, Fastify, SQLite) |
+| [`web/`](web) | Web app (React, Vite), a thin client over the API |
+| [`site/`](site) | Landing page and the docs site |
+| [`infra/`](infra) | Server provisioning, Caddy, backups |
+| [`docs/`](docs) | Technical docs: architecture, deploy, environment, API |
 
-# Chainmind program
+## Run locally
 
-Solana program written with [pinocchio](https://github.com/anza-xyz/pinocchio). No Anchor, no external
-dependencies besides `pinocchio` and `pinocchio-system`.
+Requirements: Node.js 24, Rust with the Solana toolchain (`cargo build-sbf`) for the program.
 
-## Accounts
+```bash
+# program
+cargo build-sbf                  # target/deploy/chainmind.so
 
-| Account | Seeds | What it is |
-|---|---|---|
-| Config | `["config"]` | admin, executor key, global pause flag |
-| Agent | `["agent", id]` | immutable header (creator, coin mint, mode, parent, strategy hash, rules hash, trade caps, fee/profit shares, creation slot) + the rules themselves (canonical JSON) + counters (high-water mark, deposits, profit shared, holder payouts, decision-log hash chain) |
-| Bank (vault) | `["vault", agent]` | system account without a private key, holds the agent's trading SOL and tokens |
-| Deposit inbox | `["inbox", agent]` | anyone can send SOL here; creator fees of the agent coin arrive here |
-| Reward pool | `["reward", agent]` | 40% of creator fees + profit share; used for buyback & burn or holder payouts |
+# API and agent engine (devnet, paper trading by default)
+cd backend
+npm ci
+npm test
+node src/main.ts                 # http://127.0.0.1:8787, Swagger UI at /docs
 
-`id` is the agent coin mint (or a random key for agents without a coin).
-
-## Guarantees
-
-* **Rules cannot change.** `CreateAgent` writes the header and rules once. No instruction writes them again; there is no
-  "update" or "close" instruction. `rules_hash = sha256(rules)` is computed on-chain.
-* **Nobody can withdraw the bank.** The vault and reward pool are PDAs without private keys. There is no
-  "withdraw to address" instruction. Funds leave only through:
-  * `Swap`: CPI into a whitelisted DEX (Jupiter v6, pump.fun, PumpSwap) signed by the PDA, with checks before and after:
-    bank spent ≤ `amount_in` (and ≤ the trade cap written in the rules), tokens received ≥ `min_out`, no other token
-    account of the PDA loses balance, no delegate or close authority can be planted, the PDA stays a plain system account.
-  * `SettleProfit` (permissionless): `profit_bps` of the profit above the high-water mark goes from the bank to the reward
-    pool. Deposits raise the mark, so they are never counted as profit; recovering a loss pays nothing.
-  * `PayoutHolders`: SOL from the reward pool to holders of the agent coin, each payment ≤ pool × holder balance / supply.
-  * `Burn` (permissionless): agent coins bought back into the reward pool are burned.
-  * `PayGas`: the network fee of an agent trade, from the bank to the executor key stored in the config, at most
-    `MAX_GAS_PER_TX` = 20 000 lamports (a constant in the program, not a setting). Only as the single top-level `PayGas`
-    of a transaction that also carries a `Swap` of the same agent: without a trade nothing can be taken, and a
-    transaction cannot claim the fee twice.
-* **Anyone can top up.** Send SOL to the inbox and call `SweepInbox` (permissionless).
-* The executor key (platform bot) can only trigger these instructions; it cannot move funds anywhere else.
-* The admin can rotate the executor key and pause swaps for all agents. The admin has no access to funds.
-* `InitConfig` can only be called by the program upgrade authority.
-
-## Instructions
-
-| # | Name | Signer |
-|---|---|---|
-| 0 | InitConfig | upgrade authority |
-| 1 | SetExecutor | admin |
-| 2 | SetPaused | admin |
-| 3 | SetAdmin | admin |
-| 4 | CreateAgent | executor |
-| 5 | SweepInbox | anyone |
-| 6 | EnsureAta (ATA for the PDA, paid by the PDA) | executor |
-| 7 | Wrap (SOL to the PDA's WSOL account) | executor |
-| 8 | CloseTokenAccount (empty/WSOL account back to the PDA) | executor |
-| 9 | Swap | executor |
-| 10 | SettleProfit | anyone |
-| 11 | PayoutHolders | executor |
-| 12 | Burn | anyone |
-| 13 | LogDecisions (hash chain of the off-chain decision log) | executor |
-| 14 | PayGas (network fee of the Swap in the same tx, ≤ 20 000 lamports, bank to executor) | executor |
-
-Error codes: 6000 InvalidInstruction, 6001 NotAdmin, 6002 NotExecutor, 6003 Paused, 6004 BadConfig, 6005 BadAgent,
-6006 BadPda, 6007 BadMode, 6008 BadRules, 6009 BadParams, 6010 NotWhitelisted, 6011 BadTokenAccount, 6012 TradeTooLarge,
-6013 SpentTooMuch, 6014 ReceivedTooLittle, 6015 ForeignBalanceDecreased, 6016 OverShare, 6017 DuplicateHolder,
-6018 NothingToDo, 6019 InsufficientNative, 6020 Math, 6021 BadProgramData, 6022 AlreadyInitialized, 6023 GasTooHigh,
-6024 GasWithoutSwap.
-
-## Deployment
-
-Program id `CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk` (mainnet-beta and devnet). Upgrade authority held by the team
-wallet `2sMkyUA5GZduF4b2ybSdLWAktvWNkJh1G4tabfJSTdCU`. The deployed binary is a verified build of this repository
-(`solana-verify`, OtterSec).
-
-## Creator fees
-
-The agent coin is launched on pump.fun by the platform. In the same flow pump.fun's native fee sharing is configured:
-50% to the agent inbox, 40% to the reward pool, 10% to the platform (lower platform share by tier goes to the bank), and
-the sharing admin is revoked, so the split can never change. Distribution is permissionless.
-
-## Build
-
-```
-cargo build-sbf            # target/deploy/chainmind.so (SBPF v3)
-solana-verify build        # reproducible build for verification
+# web app (proxies /v1 to the local API)
+cd ../web
+npm ci
+npm run dev
 ```
 
-`programs/mock-dex` is a test-only scriptable DEX used by the test suite to emulate malicious routes. It is never deployed.
+All settings are environment variables with safe defaults: see [backend/README.md](backend/README.md) and
+[docs/ENV.md](docs/ENV.md). Without data keys the app still runs; rules that need missing data are shown as
+"not executable now" before launch.
+
+## Security
+
+- The agent bank and reward pool are PDAs without private keys. The platform key can only trigger the program
+  instructions, it cannot move funds anywhere else.
+- The admin can pause swaps for all agents and rotate the platform key. The admin has no access to funds.
+- Found a vulnerability? Please report it privately through
+  [GitHub security advisories](https://github.com/sipLinchik/chainmind/security/advisories/new) or a DM to
+  [@usechainmindxyz](https://x.com/usechainmindxyz), not in a public issue. See [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache-2.0](LICENSE)

@@ -1,9 +1,11 @@
 // Admin monitoring: service wallet balances, API / AI spend, trade / payout errors; alerts the
 // admin on failures and low balances. Plus the platform job loop (economy, snapshots, prize).
 import { Connection, PublicKey } from '@solana/web3.js';
-import { schedulerStats } from '../engine/runner.ts';
+import { schedulerStats, snapStats } from '../engine/runner.ts';
 import { jupLimiter } from '../data/jupiter.ts';
-import { heliusLimiter, limitedFetch } from '../data/helius.ts';
+import { heliusLimiter, marketFetch, clusterChain, marketChain, heliusRestState } from '../data/helius.ts';
+import { heliusBudgetStatus, setHeliusBudget, flushHelius } from '../data/heliusBudget.ts';
+import { launchStats } from '../data/launch.ts';
 import { mainnetRpcUrl } from '../config.ts';
 import type { DB, AgentRow } from '../db.ts';
 import { getSettings } from './settings.ts';
@@ -21,6 +23,17 @@ export function applyAiSettings(s: ReturnType<typeof getSettings>) {
   ai.configure({ maxCallsPerHour: s.ai.maxCallsPerHour, enabled: s.ai.enabled, dailyBudgetUsd: s.ai.dailyBudgetUsd,
     provider: s.ai.provider === 'env' ? config.aiProvider : s.ai.provider, parseModel: s.ai.parseModel, sensorModel: s.ai.sensorModel });
   setPriorityFees({ defaultMicro: s.network.priorityMicroDefault, tradeMicro: s.network.priorityMicroTrade, snipeMicro: s.network.priorityMicroSnipe });
+  setHeliusBudget(s.helius);
+}
+
+/** RPC chain + Helius credits for admin > monitor */
+export function rpcView(db: DB) {
+  return {
+    budget: heliusBudgetStatus(db), heliusRest: heliusRestState(),
+    chains: [clusterChain.status(), ...(marketChain === clusterChain ? [] : [marketChain.status()])],
+    launch: launchStats, candidates: snapStats,
+    cached: { launchFacts: (db.prepare('SELECT COUNT(*) n FROM launch_facts').get() as { n: number }).n, fundedBy: (db.prepare('SELECT COUNT(*) n FROM funded_by').get() as { n: number }).n },
+  };
 }
 
 export function serviceWallets(): { role: string; address: string; purpose: string }[] {
@@ -48,6 +61,7 @@ export async function monitorView(db: DB) {
     buckets: { platformBurnLamports: bucketBalance(db, 'platform_burn').toString(), prizePoolLamports: bucketBalance(db, 'prize').toString() },
     ai: { ...ai.view(), calls: ai.usage.calls, costUsd: ai.usage.costUsd, limitPerHour: s.ai.maxCallsPerHour, enabled: s.ai.enabled },
     x: xCacheStats(),
+    rpc: rpcView(db),
     usage: est,
     spend7dUsd: est.reduce((x, u) => x + u.estUsd, 0),
     states: db.prepare("SELECT run_state, COUNT(*) n FROM agents WHERE status = 'live' GROUP BY run_state").all(),
@@ -71,7 +85,7 @@ let _mainnet: Connection | null = null;
 export async function walletHealth(db: DB) {
   const s = getSettings(db);
   const mainnetMode = config.cluster === 'mainnet-beta';
-  _mainnet ??= new Connection(mainnetRpcUrl(), { commitment: 'confirmed', fetch: limitedFetch as typeof fetch });
+  _mainnet ??= new Connection(mainnetRpcUrl(), { commitment: 'confirmed', fetch: marketFetch as typeof fetch, disableRetryOnRateLimit: true });
   return Promise.all(serviceWallets().map(async w => {
     const onMainnet = w.role === 'spend' || mainnetMode;
     const lamports = await (onMainnet ? _mainnet! : conn()).getBalance(new PublicKey(w.address)).catch(() => null);
@@ -105,6 +119,8 @@ export async function deepHealth(db: DB) {
     wallets,
     errors10m,
     limits: { jupiter: jupLimiter.stats(), helius: heliusLimiter.stats() },
+    rpc: { cluster: clusterChain.status(), market: marketChain === clusterChain ? null : marketChain.status() },
+    heliusBudget: (({ byMethod, days, ...rest }) => rest)(heliusBudgetStatus(db)), heliusRest: heliusRestState(),
     memMb: Math.round(process.memoryUsage().rss / 1e6),
   };
 }
@@ -132,6 +148,7 @@ export class PlatformJobs {
       applyAiSettings(s);
       await ai.tick().catch(() => null); // re-probes credits every 30 min while down
       flushUsage(db);
+      flushHelius(db);
       if (now - this.lastSnapshot >= 5 * 60_000) { this.lastSnapshot = now; await snapshotAll(db, now).catch(() => 0); }
       const agents = db.prepare("SELECT * FROM agents WHERE status = 'live'").all() as unknown as AgentRow[];
       for (const a of agents) await runAgentEconomy(db, a, now).catch(e => void alertAdmin(db, `economy_${a.id}`, `economy job failed for ${a.name}: ${String(e).slice(0, 200)}`, 'error'));

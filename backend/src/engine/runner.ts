@@ -5,6 +5,7 @@ import { PublicKey } from '@solana/web3.js';
 import type { DB, AgentRow } from '../db.ts';
 import { logDecision } from '../db.ts';
 import type { Market } from '../data/market.ts';
+import type { Candidate } from '../data/types.ts';
 import type { Trader } from './trader.ts';
 import type { LlmClient } from '../ai/openrouter.ts';
 import { validateRules, onchainLimits } from '../strategy/rules.ts';
@@ -15,6 +16,10 @@ import { SENSORS } from '../strategy/catalog.ts';
 import { config } from '../config.ts';
 import { getSettings } from '../platform/settings.ts';
 import { withLane } from '../data/jupiter.ts';
+import { EXPENSIVE_METRICS } from '../data/market.ts';
+
+/** how many candidates needed on-chain lookups vs were settled by the cheap rules alone (admin monitor) */
+export const snapStats = { expensive: 0, savedExpensive: 0 };
 
 /** Scheduler liveness for /v1/health/deep and the watchdog. */
 export const schedulerStats = { startedAt: 0, lastTickAt: 0, lastTickMs: 0, maxTickMs: 0, agents: 0, ticks: 0, overlaps: 0, tickErrors: 0, exitChecks: 0, exitChecksFailed: 0 };
@@ -35,6 +40,38 @@ const ENTRY_BUDGET_MS = Math.max(5_000, config.tickMs * 1.5);
 export const isBusy = (e: unknown) => /_busy\b|jupiter_429|jupiter_5\d\d/.test(String((e as Error)?.message ?? e ?? ''));
 
 const retries = new Map<string, number>();
+
+// A brand-new coin is seen at age ~0: rules like "older than 5 min", "at least 40 holders", "liquidity above $5k"
+// cannot pass yet but may pass minutes later. Such coins are looked at again while they are still young enough.
+// metric -> the op that time can still satisfy
+const GROWS: Record<string, 'gte' | 'gt'> = {
+  token_age_min: 'gte', holders: 'gte', liquidity_usd: 'gte', mcap_usd: 'gte', volume_5m_usd: 'gte', volume_1h_usd: 'gte',
+  volume_24h_usd: 'gte', bonding_progress_pct: 'gte', organic_score: 'gte', calls_count: 'gte',
+};
+export const REVISIT_EVERY_MS = 60_000;
+const REVISIT_DEFAULT_MAX_AGE_MIN = 60;
+type Revisit = { due: number; until: number; times: number; cand: any };
+export const revisits = new Map<string, Map<string, Revisit>>();
+/** true when the failed check is one that time can still satisfy (e.g. holders 12 now, rule needs >= 40) */
+export function canPassLater(rules: Rules, checks: { metric: string; value: number | null; ok: boolean }[]): number | null {
+  const failed = checks.find(c => !c.ok);
+  if (!failed || failed.value == null || !GROWS[failed.metric]) return null;
+  const f = rules.filters.find(x => x.metric === failed.metric && (x.op === 'gte' || x.op === 'gt'));
+  if (!f) return null;
+  const need = Number(f.value);
+  // age is exact: look again right when the coin is old enough
+  if (failed.metric === 'token_age_min') return Math.max(REVISIT_EVERY_MS, (need - failed.value) * 60_000 + 5_000);
+  // other metrics: only coins already at a quarter of the threshold (keeps data calls bounded)
+  return failed.value >= need * 0.25 ? REVISIT_EVERY_MS * 2 : null;
+}
+const REVISIT_MAX_TIMES = 5;
+const REVISIT_PER_TICK = 3;
+const REVISIT_MAX_PER_AGENT = 200;
+/** youngest-coin window of the strategy: the max age rule, else 60 min */
+export function maxAgeMin(rules: Rules): number {
+  const f = rules.filters.find(x => x.metric === 'token_age_min' && (x.op === 'lte' || x.op === 'lt'));
+  return f ? Number(f.value) : REVISIT_DEFAULT_MAX_AGE_MIN;
+}
 const fmtSol = (l: bigint | number) => `${(Number(l) / 1e9).toFixed(4)} SOL`;
 
 export function rulesOf(a: AgentRow): Rules {
@@ -88,7 +125,14 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
       }
       if (!why) continue;
       try {
-        const fill = await trader.sell(a, p.mint, BigInt(p.qty), rules.limits.slippageBps);
+        let fill;
+        try { fill = await trader.sell(a, p.mint, BigInt(p.qty), rules.limits.slippageBps); }
+        catch (e) {
+          // the sale may have landed earlier without being booked (restart / confirmation timeout): book that one
+          const landed = await trader.reconcileSell?.(a, p.mint, BigInt(p.qty), p.opened_at).catch(() => null);
+          if (!landed) throw e;
+          fill = landed;
+        }
         db.prepare("UPDATE positions SET status = 'closed', closed_at = ?, exit_lamports = ?, close_tx = ?, close_reason = ? WHERE id = ?").run(now(), Number(fill.lamports), fill.tx, why, p.id);
         const pnl = Number(fill.lamports) - p.cost_lamports;
         logDecision(db, a.id, 'sell', `${why}. PnL ${pnl >= 0 ? '+' : '-'}${fmtSol(Math.abs(pnl))}`, { mint: p.mint, symbol: p.symbol ?? undefined, tx: fill.tx ?? undefined, details: { route: fill.route, out: fill.lamports.toString(), cost: String(p.cost_lamports) } });
@@ -117,31 +161,53 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
 
   // 3) entries
   const lastTick = Number((db.prepare('SELECT MAX(ts) t FROM seen WHERE agent_id = ?').get(a.id) as { t: number | null }).t ?? now() - 600_000);
-  const cands = await market.candidates(rules, lastTick).catch(e => {
+  const cands: Candidate[] = await market.candidates(rules, lastTick).catch((e): Candidate[] => {
     if (!isBusy(e)) logDecision(db, a.id, 'error', `Feed error: ${String((e as Error).message).slice(0, 150)}`);
     return [];
   });
+  // coins that were too young/small earlier and are due for another look go first
+  const rv = revisits.get(a.id) ?? new Map<string, Revisit>();
+  revisits.set(a.id, rv);
+  const due: any[] = [];
+  for (const [mint, r] of rv) {
+    if (now() >= r.until) { rv.delete(mint); continue; }
+    if (r.due <= now() && due.length < REVISIT_PER_TICK) due.push({ ...r.cand, revisit: true });
+  }
+  // never mutate the feed array (it can be a shared cached list)
+  const queue: Candidate[] = [...due, ...cands];
   const needed = neededMetrics(rules);
+  const cheapFilters = rules.filters.filter(f => !EXPENSIVE_METRICS.has(f.metric));
+  const cheap = cheapFilters.length < rules.filters.length
+    ? { rules: { ...rules, filters: cheapFilters }, needed: new Set(cheapFilters.map(f => f.metric)) } : null;
   let processed = 0;
   let slots = rules.limits.maxOpenPositions - openCount;
   let free = bank;
   const entryStart = Date.now();
-  for (const cand of cands) {
+  for (const cand of queue) {
     if (slots <= 0 || processed >= (d.maxCandidatesPerTick ?? 8)) break;
     // time budget: one slow agent must not hold the whole scheduler (the rest waits for the next tick)
     if (Date.now() - entryStart > ENTRY_BUDGET_MS) break;
-    const seen = db.prepare('INSERT OR IGNORE INTO seen (agent_id, mint, ts) VALUES (?,?,?)').run(a.id, cand.mint, now());
-    if (seen.changes === 0) continue;
+    const isRevisit = !!(cand as any).revisit;
+    if (!isRevisit) {
+      const seen = db.prepare('INSERT OR IGNORE INTO seen (agent_id, mint, ts) VALUES (?,?,?)').run(a.id, cand.mint, now());
+      if (seen.changes === 0) continue;
+    }
     processed++;
     let snapErr: unknown = null;
-    const snap = await market.snapshot(cand.mint, needed, cand).catch(e => { snapErr = e; return null; });
+    // cheap rules first (feed data); on-chain lookups (launch analysis, holders) only for coins that passed them
+    let snap = await market.snapshot(cand.mint, cheap ? cheap.needed : needed, cand).catch(e => { snapErr = e; return null; });
+    let cheapFailed = false;
+    if (snap && cheap && evaluateEntry(cheap.rules, snap).pass) {
+      snapStats.expensive++;
+      snap = await market.snapshot(cand.mint, needed, cand).catch(e => { snapErr = e; return null; });
+    } else if (snap && cheap) { snapStats.savedExpensive++; cheapFailed = true; }
     if (!snap) {
       // data providers are saturated right now: not a verdict on the coin, look at it again next tick
       if (isBusy(snapErr)) { db.prepare('DELETE FROM seen WHERE agent_id = ? AND mint = ?').run(a.id, cand.mint); break; }
       logDecision(db, a.id, 'skip', 'No data: token lookup failed', { mint: cand.mint }); continue;
     }
     const symbol = snap.symbol ?? undefined;
-    const v = evaluateEntry(rules, snap);
+    const v = evaluateEntry(cheapFailed && cheap ? cheap.rules : rules, snap);
     // brand-new coins are often not indexed yet: retry a few ticks before a final "no data" skip
     if (!v.pass && /^No data/.test(v.reason) && cand.source === 'pumpfun_new') {
       const key = `${a.id}:${cand.mint}`;
@@ -149,7 +215,23 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
       if (n <= 3) { retries.set(key, n); db.prepare('DELETE FROM seen WHERE agent_id = ? AND mint = ?').run(a.id, cand.mint); continue; }
       retries.delete(key);
     }
-    if (!v.pass) { logDecision(db, a.id, 'skip', v.reason, { mint: cand.mint, symbol, details: { checks: v.checks } }); continue; }
+    if (!v.pass) {
+      const prev = rv.get(cand.mint);
+      const wait = cand.source === 'pumpfun_new' ? canPassLater(rules, v.checks) : null;
+      const age = snap.metrics.token_age_min;
+      const until = age != null ? now() + (maxAgeMin(rules) - age) * 60_000 : 0;
+      const times = (prev?.times ?? 0) + 1;
+      if (wait != null && until > now() + wait && times <= REVISIT_MAX_TIMES && (prev || rv.size < REVISIT_MAX_PER_AGENT)) {
+        rv.set(cand.mint, { due: now() + wait * 2 ** Math.max(0, times - 2), until, times, cand: { ...cand, revisit: undefined } });
+        // one log line per coin: the first look (later looks only log when the coin passes)
+        if (!prev) logDecision(db, a.id, 'skip', `${v.reason} (will look again while it is young)`, { mint: cand.mint, symbol, details: { checks: v.checks } });
+        continue;
+      }
+      rv.delete(cand.mint);
+      if (!prev) logDecision(db, a.id, 'skip', v.reason, { mint: cand.mint, symbol, details: { checks: v.checks } });
+      continue;
+    }
+    rv.delete(cand.mint);
     // AI sensors: can only veto
     let vetoed: string | null = null;
     for (const s of rules.sensors) {
@@ -173,7 +255,7 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
       snap.priceUsd = entry;
       db.prepare("INSERT INTO positions (agent_id, mint, symbol, qty, cost_lamports, entry_price_usd, peak_price_usd, last_price_usd, opened_at, status, open_tx) VALUES (?,?,?,?,?,?,?,?,?,'open',?)")
         .run(a.id, cand.mint, symbol ?? null, fill.qty.toString(), Number(fill.lamports), snap.priceUsd, snap.priceUsd, snap.priceUsd, now(), fill.tx);
-      logDecision(db, a.id, 'buy', `${v.reason}. Bought for ${fmtSol(fill.lamports)}`, { mint: cand.mint, symbol, tx: fill.tx ?? undefined, details: { checks: v.checks, route: fill.route, qty: fill.qty.toString() } });
+      logDecision(db, a.id, 'buy', `${v.reason}. Bought for ${fmtSol(fill.lamports)}`, { mint: cand.mint, symbol, tx: fill.tx ?? undefined, details: { checks: v.checks, route: fill.route, qty: fill.qty.toString(), lamports: fill.lamports.toString() } });
       try { d.onTrade?.({ agent: a, side: 'buy', mint: cand.mint, symbol: symbol ?? null, lamports: fill.lamports, qty: fill.qty, tx: fill.tx }); } catch { /* copier logs its own errors */ }
       slots--; free -= fill.lamports;
     } catch (e) {

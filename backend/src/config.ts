@@ -32,15 +32,25 @@ export const config = {
   adminToken: env('ADMIN_API_TOKEN'),
 };
 
-export function rpcUrl(): string {
-  if (config.rpcUrl) return config.rpcUrl;
-  const host = config.cluster === 'mainnet-beta' ? 'mainnet' : 'devnet';
-  return config.heliusKey ? `https://${host}.helius-rpc.com/?api-key=${config.heliusKey}` : `https://api.${config.cluster}.solana.com`;
+/**
+ * RPC endpoints in priority order (free first, Helius last). Helius quota ran out on 2026-12-17 because
+ * every call went to it; now it only serves what the free endpoints refuse, within a daily budget.
+ *   RPC_URL         first endpoint (default https://api.<cluster>.solana.com)
+ *   RPC_FALLBACKS   comma list after it (default on mainnet: https://solana-rpc.publicnode.com)
+ *   Helius          always last when HELIUS_API_KEY is set (RPC_HELIUS_FALLBACK=0 removes it)
+ */
+export function rpcUrls(cluster: 'devnet' | 'mainnet-beta' = config.cluster): string[] {
+  const main = cluster === config.cluster && config.rpcUrl ? config.rpcUrl : `https://api.${cluster}.solana.com`;
+  const fb = cluster === config.cluster && process.env.RPC_FALLBACKS !== undefined
+    ? env('RPC_FALLBACKS').split(',').map(s => s.trim()).filter(Boolean)
+    : cluster === 'mainnet-beta' ? ['https://solana-rpc.publicnode.com'] : [];
+  const helius = config.heliusKey && env('RPC_HELIUS_FALLBACK', '1') !== '0'
+    ? [`https://${cluster === 'mainnet-beta' ? 'mainnet' : 'devnet'}.helius-rpc.com/?api-key=${config.heliusKey}`] : [];
+  return [main, ...fb, ...helius];
 }
+export function rpcUrl(): string { return rpcUrls()[0]; }
 /** Market data always comes from mainnet (devnet has no real market). */
-export function mainnetRpcUrl(): string {
-  return config.heliusKey ? `https://mainnet.helius-rpc.com/?api-key=${config.heliusKey}` : 'https://api.mainnet-beta.solana.com';
-}
+export function mainnetRpcUrl(): string { return rpcUrls('mainnet-beta')[0]; }
 
 /** Which data sources are usable right now (keys present). */
 export function availableSources(over?: Partial<Record<Source, boolean>>): Record<Source, boolean> {

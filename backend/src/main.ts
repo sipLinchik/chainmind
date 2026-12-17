@@ -14,7 +14,9 @@ import { Copier } from './platform/copytrade.ts';
 import { PlatformJobs, applyAiSettings } from './platform/monitor.ts';
 import { setUsageDb, flushUsage } from './platform/usage.ts';
 import { initTwitter } from './data/twitter.ts';
-import { classifyAddrs, fundedByInfo } from './data/helius.ts';
+import { classifyAddrs, fundedByInfo, setFundingDb } from './data/helius.ts';
+import { initHeliusBudget, flushHelius } from './data/heliusBudget.ts';
+import { setLaunchDb } from './data/launch.ts';
 import { getSettings } from './platform/settings.ts';
 
 const db = openDb(config.dbPath);
@@ -25,6 +27,11 @@ await app.listen({ port: config.port, host: config.host });
 console.log(`chainmind api on ${config.host}:${config.port} cluster=${config.cluster} execution=${config.executionMode}`);
 
 setUsageDb(db);
+initHeliusBudget(db, getSettings(db).helius);
+setFundingDb(db);
+setLaunchDb(db);
+// flush Helius counters every minute even when the agent loop / platform jobs are off (stage, RUN_AGENTS=0)
+setInterval(() => { try { flushHelius(db); } catch { /* next round */ } }, 60_000).unref();
 initTwitter({
   db, classify: a => classifyAddrs(a), fundedBy: w => fundedByInfo(w),
   knownWallets: () => getSettings(db).x.knownWallets, pollSeconds: () => getSettings(db).x.pollSeconds,
@@ -44,7 +51,7 @@ if (process.env.RUN_AGENTS !== '0') {
   const rec = setInterval(() => { try { copier.reconcile(); } catch { /* next round */ } }, 60_000);
   setTimeout(() => { try { copier.reconcile(); } catch { /* next round */ } }, 20_000);
   const stop = () => {
-    scheduler.stop(); jobs.stop(); xLoop.stop(); clearInterval(hk); clearInterval(rec); flushUsage(db);
+    scheduler.stop(); jobs.stop(); xLoop.stop(); clearInterval(hk); clearInterval(rec); flushUsage(db); flushHelius(db);
     // let in-flight copies finish (max 10 s) so a restart does not drop a mirrored trade
     void Promise.race([copier.idle(), new Promise(r => setTimeout(r, 10_000))]).then(() => app.close()).then(() => process.exit(0));
   };

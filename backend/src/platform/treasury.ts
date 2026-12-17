@@ -8,7 +8,7 @@ import { config } from '../config.ts';
 import { getSettings } from './settings.ts';
 import { splitPlatformIncome, rankDaily, dailyPrizeDecision } from './economics.ts';
 import { perfs, periodStart, periodKey } from './leaderboard.ts';
-import { buyToken, burnToken, solBalance, tokenBalanceOf } from '../chain/wallet.ts';
+import { buyToken, burnToken, solBalance, tokenBalanceOf, ownerTokenGainInTx } from '../chain/wallet.ts';
 import { explorerTx } from '../chain/conn.ts';
 import { alertAdmin } from './usage.ts';
 
@@ -52,8 +52,11 @@ export const liveBuyback: BuybackDeps = {
   async buy(kp, mint, lamports) {
     const before = await tokenBalanceOf(kp.publicKey.toBase58(), mint).catch(() => 0n);
     const r = await buyToken(kp, mint, lamports, 1500);
+    // amount from the tx itself: a balance read right after it can be stale (would burn 0 and leave the coins)
+    const fromTx = await ownerTokenGainInTx(r.tx, kp.publicKey.toBase58(), mint);
+    if (fromTx > 0n) return { tx: r.tx, tokens: fromTx };
     const after = await tokenBalanceOf(kp.publicKey.toBase58(), mint).catch(() => before);
-    return { tx: r.tx, tokens: after - before };
+    return { tx: r.tx, tokens: after > before ? after - before : r.expectedOut };
   },
   burn: (kp, mint, amount) => burnToken(kp, mint, amount),
   balance: async a => BigInt(await solBalance(a)),

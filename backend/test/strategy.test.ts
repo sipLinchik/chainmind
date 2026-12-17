@@ -147,3 +147,18 @@ test('a clause understood only in part shows the lost part before launch (no sil
   assert.ok(v.rules.filters.some(f => f.metric === 'volume_5m_usd' && f.value === 10_000));
   assert.equal(v.unsupported.length, 0, JSON.stringify(v.unsupported));
 });
+
+test('the approved preview and the launched draft are the same rules (AI reading is pinned per text)', async () => {
+  let n = 0;
+  const reads = [
+    { universe: 'pumpfun_new', filters: [{ metric: 'holders', op: 'gte', value: 15 }], sizing: { type: 'fixed_sol', sol: 0.005 }, exit: { takeProfitPct: 15, stopLossPct: 15, maxHoldMin: 10 }, limits: { maxOpenPositions: 1 } },
+    { universe: 'pumpfun_new', filters: [{ metric: 'holders', op: 'gte', value: 15 }], sizing: { type: 'fixed_sol', sol: 0.005 }, exit: { takeProfitPct: 15, stopLossPct: 15, maxHoldMin: null }, limits: { maxOpenPositions: 1 } },
+  ];
+  const llm: LlmClient = { available: () => true, complete: async () => JSON.stringify(reads[Math.min(n++, 1)]) };
+  const text = 'Buy coins with 15 holders, 0.005 SOL, TP 15%, SL 15%, sell after 10 minutes, 1 position.';
+  const a = await compileStrategy(text, { llm });
+  const b = await compileStrategy(text, { llm });
+  assert.equal(b.onchain.rulesHash, a.onchain.rulesHash);
+  assert.equal(a.engine, "ai"); assert.equal(n, 1, "second reading served from the pinned preview");
+  assert.equal(a.rules.exit.maxHoldMin, 10);
+});

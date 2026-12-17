@@ -13,6 +13,7 @@ import { HttpError } from '../services/agents.ts';
 import { config } from '../config.ts';
 import * as jup from '../data/jupiter.ts';
 import { buyToken, sellToken, solBalance, tokenBalanceOf, transferSol } from '../chain/wallet.ts';
+import { conn } from '../chain/conn.ts';
 import { isNoRoute, curve } from '../engine/trader.ts';
 import { treasuryAddress } from './treasury.ts';
 import { alertAdmin } from './usage.ts';
@@ -46,6 +47,22 @@ export const paperExec: CopyExec = {
   },
   async chargeFee() { return null; },
 };
+/** Wallet changes in a confirmed tx: SOL (plus the network fee it paid as fee payer) and tokens of `mint`. */
+export async function walletDeltasInTx(sig: string, owner: string, mint: string): Promise<{ sol: bigint; tokens: bigint } | null> {
+  for (let i = 0; i < 6; i++) {
+    const t = await conn().getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
+    if (t?.meta) {
+      const keys = t.transaction.message.getAccountKeys({ accountKeysFromLookups: t.meta.loadedAddresses }).staticAccountKeys.map(k => k.toBase58());
+      const k = keys.indexOf(owner);
+      const sol = k < 0 ? 0n : BigInt(t.meta.postBalances[k] - t.meta.preBalances[k] + (k === 0 ? t.meta.fee : 0));
+      const amt = (xs: typeof t.meta.postTokenBalances) => BigInt(xs?.find(b => b.mint === mint && b.owner === owner)?.uiTokenAmount.amount ?? '0');
+      return { sol, tokens: amt(t.meta.postTokenBalances) - amt(t.meta.preTokenBalances) };
+    }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  return null;
+}
+
 export const liveExec: CopyExec = {
   mode: 'live',
   async buy(w, mint, lamports, slip) {
@@ -53,8 +70,12 @@ export const liveExec: CopyExec = {
     if (bal < lamports + FEE_RESERVE) throw new Error(`not enough SOL in the wallet (${Number(bal) / 1e9} SOL)`);
     const before = await tokenBalanceOf(w.address, mint).catch(() => 0n);
     const r = await buyToken(walletKeypair(w), mint, lamports, slip);
+    // amount from the tx itself: a balance read right after the tx can be stale (mainnet: 0 was booked,
+    // so the agent's sell was never repeated and the tokens stayed in the wallet)
+    const d = await walletDeltasInTx(r.tx, w.address, mint);
+    if (d && d.tokens > 0n) return { qty: d.tokens, tx: r.tx };
     const after = await tokenBalanceOf(w.address, mint).catch(() => before + r.expectedOut);
-    return { qty: after - before, tx: r.tx };
+    return { qty: after > before ? after - before : r.expectedOut, tx: r.tx };
   },
   async sell(w, mint, qty, slip) {
     const held = await tokenBalanceOf(w.address, mint).catch(() => qty);
@@ -62,6 +83,8 @@ export const liveExec: CopyExec = {
     if (amount <= 0n) return { lamports: 0n, tx: null };
     const before = BigInt(await solBalance(w.address));
     const r = await sellToken(walletKeypair(w), mint, amount, slip);
+    const d = await walletDeltasInTx(r.tx, w.address, mint);
+    if (d) return { lamports: d.sol > 0n ? d.sol : 0n, tx: r.tx };
     const after = BigInt(await solBalance(w.address));
     return { lamports: after > before ? after - before : r.expectedOut, tx: r.tx };
   },

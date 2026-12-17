@@ -7,8 +7,16 @@ import { solanaTracker } from './solanaTracker.ts';
 import { twitter } from './twitter.ts';
 
 const launchDeps: launch.LaunchDeps = {
-  rpc: (m, p) => helius.rpc(m, p), parseTxs: s => helius.parseTxs(s), fundedBy: w => helius.fundedByInfo(w),
+  rpc: (m, p) => helius.rpc(m, p), parseTxs: (s, curve) => helius.parseTxs(s, curve), fundedBy: w => helius.fundedByLookup(w),
 };
+/**
+ * Metrics that cost on-chain lookups (launch analysis, holders scan, linked wallets). The engine checks
+ * every other rule of the strategy first (Jupiter feed data, free) and asks for these only when the coin
+ * passed all of them: a new pump.fun coin that fails "liquidity > $5k" never costs a launch analysis.
+ */
+export const EXPENSIVE_METRICS = new Set(['top10_pct', 'bundle_pct', 'sniper_pct', 'early_buyers_pct', 'insider_pct', 'linked_wallets_bought']);
+const top10Cache = new Map<string, { at: number; v: number | null }>();
+const TOP10_TTL_MS = 120_000;
 import { isStable } from '../strategy/catalog.ts';
 import type { Rules } from '../strategy/rules.ts';
 import type { Candidate, TokenSnapshot, XAccount } from './types.ts';
@@ -89,7 +97,16 @@ export const liveMarket: Market = {
       if (p[mint]) { s.priceUsd ??= p[mint].usdPrice; if (s.metrics.liquidity_usd == null && p[mint].liquidity != null) s.metrics.liquidity_usd = p[mint].liquidity!; }
       if (!t && p[mint]) delete s.missing['*'];
     }
-    if (need('top10_pct')) s.metrics.top10_pct = await helius.top10Pct(mint, supplyRaw).catch(() => null);
+    if (need('top10_pct')) {
+      const c = top10Cache.get(mint);
+      if (c && NOW() - c.at < TOP10_TTL_MS) s.metrics.top10_pct = c.v;
+      else {
+        const v = await helius.top10Pct(mint, supplyRaw).catch(() => undefined);
+        if (v !== undefined) { if (top10Cache.size > 3000) top10Cache.clear(); top10Cache.set(mint, { at: NOW(), v }); }
+        s.metrics.top10_pct = v ?? null;
+        if (v === undefined) s.missing.top10_pct = 'Holders data is temporarily unavailable (RPC busy)';
+      }
+    }
     // bundle / snipers / early buyers / insiders: own launch analysis (Helius) + RugCheck, no Solana Tracker
     const launchNeeds = ['bundle_pct', 'sniper_pct', 'early_buyers_pct', 'insider_pct'].filter(need);
     if (launchNeeds.length) {

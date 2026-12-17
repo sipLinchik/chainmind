@@ -20,6 +20,7 @@ import { leaderboard } from '../platform/leaderboard.ts';
 import { prizeView, bucketBalance, settlePrize, platformBurn, treasuryAddress } from '../platform/treasury.ts';
 import { periodStart } from '../platform/leaderboard.ts';
 import { economyView, runAgentEconomy } from '../platform/economy.ts';
+import { platformStats } from '../platform/stats.ts';
 import { monitorView, applyAiSettings } from '../platform/monitor.ts';
 import { ai } from '../ai/index.ts';
 import { alertAdmin } from '../platform/usage.ts';
@@ -261,12 +262,31 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
   const LbQ = z.object({ tab: z.enum(['day', 'all', 'new']).default('day') });
   app.get('/v1/leaderboard', { schema: { tags: ['platform'], summary: 'Agents ranked by PnL % (day: bank >= threshold and min trades today; all time; new)', querystring: js(LbQ) } },
     async (req) => leaderboard(db, LbQ.parse(req.query).tab));
-  const FeedQ = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50), before: z.coerce.number().int().optional() });
-  app.get('/v1/feed/trades', { schema: { tags: ['platform'], summary: 'Live trades feed across agents', querystring: js(FeedQ) } }, async (req) => {
+  const FeedQ = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50), before: z.coerce.number().int().optional(),
+    skips: z.enum(['0', '1']).optional() });
+  app.get('/v1/feed/trades', { schema: { tags: ['platform'], summary: 'Live trades feed across agents (skips=1 adds skipped coins with the reason)', querystring: js(FeedQ) } }, async (req) => {
     const q = FeedQ.parse(req.query);
-    const rows = db.prepare(`SELECT d.id, d.ts, d.action, d.mint, d.symbol, d.reason, d.tx, a.id agent_id, a.name agent_name, a.ticker agent_ticker
-      FROM decisions d JOIN agents a ON a.id = d.agent_id WHERE a.hidden = 0 AND a.mode != 'private' AND d.action IN ('buy','sell') AND d.id < ? ORDER BY d.id DESC LIMIT ?`).all(q.before ?? Number.MAX_SAFE_INTEGER, q.limit) as { tx: string | null }[];
-    return { trades: rows.map(r => ({ ...r, explorer: r.tx ? explorerTx(r.tx) : null })) };
+    const rows = db.prepare(`SELECT d.id, d.ts, d.action, d.mint, d.symbol, d.reason, d.tx, d.details_json, a.id agent_id, a.name agent_name, a.ticker agent_ticker, a.image_url agent_image
+      FROM decisions d JOIN agents a ON a.id = d.agent_id WHERE a.hidden = 0 AND a.mode != 'private' AND d.action IN ('buy','sell'${q.skips === '1' ? ",'skip'" : ''}) AND d.id < ? ORDER BY d.id DESC LIMIT ?`).all(q.before ?? Number.MAX_SAFE_INTEGER, q.limit) as { tx: string | null; details_json: string }[];
+    return { trades: rows.map(({ details_json, ...r }) => {
+      let d: Record<string, unknown> = {};
+      try { d = JSON.parse(details_json); } catch { /* keep empty */ }
+      // buy: SOL spent (details.lamports); sell: SOL received (details.out) and result vs cost
+      const num = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' && v !== '') ? Number(v) : null);
+      const out = num(d.out), cost = num(d.cost);
+      const lamports = num(d.lamports) ?? out;
+      const pnlPct = out != null && cost ? Math.round(((out - cost) / cost) * 10_000) / 100 : null;
+      return { ...r, lamports, pnlPct, explorer: r.tx ? explorerTx(r.tx) : null };
+    }) };
+  });
+  const StatsQ = z.object({ period: z.enum(['hours', 'week', 'month']).default('week') });
+  let statsCache: { at: number; key: string; data: unknown } | null = null;
+  app.get('/v1/stats', { schema: { tags: ['platform'], summary: 'Platform numbers for the dashboard: live agents, trades and skips today, buybacks, payouts, agents PnL by period (from snapshots)', querystring: js(StatsQ) } }, async (req) => {
+    const { period } = StatsQ.parse(req.query);
+    if (statsCache && statsCache.key === period && Date.now() - statsCache.at < 15_000) return statsCache.data;
+    const data = platformStats(db, period);
+    statsCache = { at: Date.now(), key: period, data };
+    return data;
   });
   app.get('/v1/prize', { schema: { tags: ['platform'], summary: 'Daily prize: current pool, period end, past winners with buyback transactions' } }, async () => {
     const s = getSettings(db);
@@ -279,6 +299,13 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
     return {
       xUrl: process.env.PROJECT_X_URL || null, cluster: config.cluster, execution: config.executionMode, auth: authMode(),
       features: visibleFor(db, req), admin,
+      // public proof links: source, program, OtterSec verified build (hash of the deployed program = verified build of the commit)
+      verification: {
+        programId: config.programId, githubUrl: process.env.PROJECT_GITHUB_URL || 'https://github.com/sipLinchik/chainmind',
+        verifiedBuildUrl: `https://verify.osec.io/status/${config.programId}`,
+        buildHash: process.env.VERIFIED_BUILD_HASH || '1d70b0180f34dec7851b00cde7b7a4a3a29bd756805a2658662f90a71f6a94c9',
+        commit: process.env.VERIFIED_BUILD_COMMIT || 'de1c324',
+      },
       economics: { fees: s.fees, profitShareBps: s.profitShareBps, platformSplit: s.platformSplit, periods: s.periods, minStartBankLamports: s.agents.minStartBankLamports, launchFeeLamports: s.agents.launchFeeLamports, leaderboard: s.leaderboard,
         ...(visibleFor(db, req).forkRoyalties ? { forkRoyaltyBps: s.forkRoyaltyBps } : {}) },
     };

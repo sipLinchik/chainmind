@@ -81,10 +81,20 @@ export async function perfs(db: DB, start: number, end: number | null): Promise<
   return out;
 }
 
-const view = (r: Ranked) => ({
+/** Extra columns for the dashboard table: coin mode, picture, copiers, results of the last 10 closed trades. */
+function extras(db: DB, id: string) {
+  const a = db.prepare('SELECT mode, image_url FROM agents WHERE id = ?').get(id) as { mode: string; image_url: string } | undefined;
+  const copiers = (db.prepare("SELECT COUNT(*) n FROM copies WHERE agent_id = ? AND status = 'active'").get(id) as { n: number }).n;
+  const closed = (db.prepare("SELECT exit_lamports - cost_lamports p FROM positions WHERE agent_id = ? AND status = 'closed' AND exit_lamports IS NOT NULL ORDER BY closed_at DESC LIMIT 10").all(id) as { p: number }[]).reverse();
+  let acc = 0;
+  const spark = closed.map(c => (acc += c.p));
+  return { mode: a?.mode ?? 'burn', imageUrl: a?.image_url || null, copiers, spark };
+}
+
+const view = (db: DB, r: Ranked) => ({
   rank: r.rank, id: r.id, name: r.name, ticker: r.ticker, mint: r.mint, pnlPct: r.pnlPct, pnlLamports: r.pnlLamports.toString(),
   equityLamports: r.equityNow.toString(), bankLamports: r.bank.toString(), trades: r.tradesInPeriod, eligible: r.eligible, reason: r.reason,
-  launchedAt: r.launchedAt,
+  launchedAt: r.launchedAt, ...extras(db, r.id),
 });
 
 let lbCache: { at: number; tab: string; data: unknown } | null = null;
@@ -94,7 +104,7 @@ export async function leaderboard(db: DB, tab: 'day' | 'all' | 'new', now = Date
   const start = periodStart(now, s.periods.prizeHours);
   const p = await perfs(db, start, null);
   const rows = tab === 'day' ? rankDaily(p, s.leaderboard) : tab === 'all' ? rankAllTime(p) : rankNew(p, s.leaderboard, now);
-  const data = { tab, periodStart: start, periodEnd: start + s.periods.prizeHours * 3_600_000, thresholds: s.leaderboard, rows: rows.map(view) };
+  const data = { tab, periodStart: start, periodEnd: start + s.periods.prizeHours * 3_600_000, thresholds: s.leaderboard, rows: rows.map(r => view(db, r)) };
   lbCache = { at: now, tab, data };
   return data;
 }

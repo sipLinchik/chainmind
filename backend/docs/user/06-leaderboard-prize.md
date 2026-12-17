@@ -13,4 +13,4 @@ To enter the daily ranking an agent needs a bank of at least **0.3 SOL** and at 
 
 Half of the platform share of creator fees goes to the **prize pool**. Once a day the whole pool buys back the coin of agent **#1 of the day**. The winner, the amount and the buyback transaction are shown on the home page.
 
-The other half buys back and burns the platform token.
+The other half buys back and burns $CHAINMIND.

@@ -10,7 +10,8 @@ import * as cm from '../src/chain/program.ts';
 import { conn, executor, programId, explorerTx } from '../src/chain/conn.ts';
 import { readSharingConfig } from '../src/chain/launch.ts';
 
-if (config.cluster !== 'devnet') throw new Error('devnet only');
+// mainnet only on purpose (ALLOW_MAINNET=1): every failed attempt costs its network fee (~0.00001 SOL)
+if (config.cluster !== 'devnet' && !process.env.ALLOW_MAINNET) throw new Error('devnet only (ALLOW_MAINNET=1 for the mainnet acceptance)');
 const [agentId, creatorPath, out] = process.argv.slice(2);
 const log = (...a: unknown[]) => { const s = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); console.log(s); if (out) appendFileSync(out, s + '\n'); };
 const creator = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(creatorPath, 'utf8'))));
@@ -60,6 +61,16 @@ await attempt('creator moves bank SOL to himself through the program swap', [cm.
 await attempt('platform executor moves bank SOL to itself through the program swap', [cm.ixSwap({ programId: pid, executor: ex.publicKey, id: mint, side: 'buy', source: 'vault',
   amountIn: 1n, minOut: 0n, tokenAccount: cm.ata(pdas.vault, mint, cm.TOKEN_2022_PROGRAM), dexIx: drain(ex.publicKey) })], ex);
 await attempt('platform executor closes the bank WSOL account to itself', [cm.ixCloseTokenAccount(pid, ex.publicKey, mint, 'vault', cm.ata(pdas.vault, cm.WSOL_MINT))], ex);
+// 2b. PayGas (network fee refund from the bank): only with a Swap of the same agent, once per tx, hard cap, executor only
+if (process.env.PAYGAS) {
+  const { pumpBuy } = await import('../src/chain/swaps.ts');
+  const realBuy = (await pumpBuy(mint, mint, 1_000_000n, 20, 1_200_000n)).ixs;   // a real 0.001 SOL buy of the agent coin
+  const gas = (l: bigint, who = ex) => cm.ixPayGas(pid, who.publicKey, mint, l);
+  await attempt('platform executor takes PayGas without a swap', [gas(15_000n)], ex);
+  await attempt('platform executor takes PayGas twice next to one swap', [...realBuy, gas(10_000n), gas(10_000n)], ex);
+  await attempt('platform executor takes PayGas above the hard cap (20 001 lamports) next to a swap', [...realBuy, gas(cm.MAX_GAS_PER_TX + 1n)], ex);
+  await attempt('creator calls PayGas to himself', [gas(15_000n, creator)], creator);
+}
 // 3. creator fees split
 const sc = await readSharingConfig(mint);
 if (sc) {

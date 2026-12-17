@@ -1,0 +1,161 @@
+@import "../styles/globals.css";
+
+/* ---------------------------------------------------------------------------
+ * Chainmind brand layer over BoardUI tokens.
+ * Accent ramp = Violet #8526E9 (500) / Violet Dark #6902BF (700) /
+ * Lavender #CEB8FF (300) / Violet Soft #F2EDFF (100). Literal hex, no var().
+ * Font: Urbanist (brandbook), wired through --font-inter that BoardUI reads.
+ * ------------------------------------------------------------------------- */
+
+@font-face {
+  font-family: "Urbanist";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/brand/urbanist-latin.woff2") format("woff2");
+}
+
+:root {
+  --font-inter: "Urbanist";
+}
+
+@theme {
+  --color-accent-50: #f8f4ff;
+  --color-accent-100: #f2edff;
+  --color-accent-200: #e3d5ff;
+  --color-accent-300: #ceb8ff;
+  --color-accent-400: #a965f2;
+  --color-accent-500: #8526e9;
+  --color-accent-600: #7514d6;
+  --color-accent-700: #6902bf;
+  --color-accent-800: #53029a;
+  --color-accent-900: #3f0276;
+  --color-accent-950: #250147;
+
+  /* page + surfaces (ref Boltshift: grey page, white cards, no borders) */
+  --color-page: #f3f2f7;
+  --color-card: #ffffff;
+  --color-tile: #f6f5f9;
+  --color-tile-hover: #efedf4;
+  --color-bar-track: #f4f3f7;
+  --color-bar: #e7e5ec;
+  --color-bar-hover: #dcd9e3;
+  --color-nav: #f2f1f5;
+  --color-nav-active: #0f0a18;
+  --color-nav-active-text: #ffffff;
+  --color-ink: #0f0a18;
+  --color-ink-text: #ffffff;
+  --color-line: #ebe9f0;
+  --color-pos: #12a150;
+  --color-pos-bg: #e6f7ed;
+  --color-neg: #e5484d;
+  --color-neg-bg: #fdecec;
+  --color-gauge-off: #eeedf2;
+
+  --color-chart-1: #8526e9;
+  --color-chart-1-active: #6902bf;
+  --color-chart-2: #ceb8ff;
+  --color-chart-2-active: #a965f2;
+  --color-chart-3: #0f0a18;
+  --color-chart-3-active: #000000;
+  --color-chart-4: #b48cf6;
+  --color-chart-4-active: #8526e9;
+  --color-chart-5: #e3d5ff;
+  --color-chart-5-active: #ceb8ff;
+
+  --shadow-card: 0 1px 2px rgb(15 10 24 / 0.03), 0 8px 24px -12px rgb(15 10 24 / 0.08);
+  --shadow-pop: 0 12px 32px -8px rgb(15 10 24 / 0.18), 0 2px 6px rgb(15 10 24 / 0.06);
+  --shadow-violet: 0 10px 28px -10px rgb(133 38 233 / 0.55);
+}
+
+:root {
+  --color-text-primary: #0f0a18;
+  /* BoardUI greys get a hint of the brand violet so inputs match our tiles */
+  --color-background-secondary-default: #f4f3f8;
+  --color-background-secondary-hover: #eeecf3;
+  --color-background-tertiary-default: #eae8f0;
+}
+.dark {
+  --color-background-primary-default: #201b2b;
+  --color-background-secondary-default: #1a1624;
+  --color-background-secondary-hover: #241f30;
+  --color-background-tertiary-default: #2a2537;
+}
+
+.dark {
+  --color-text-primary: #f6f4fb;
+  --color-page: #0b0912;
+  --color-card: #15121d;
+  --color-tile: #1c1826;
+  --color-tile-hover: #241f30;
+  --color-bar-track: #1b1725;
+  --color-bar: #2a2537;
+  --color-bar-hover: #353045;
+  --color-nav: #1c1826;
+  --color-nav-active: #8526e9;
+  --color-nav-active-text: #ffffff;
+  --color-ink: #f6f4fb;
+  --color-ink-text: #0f0a18;
+  --color-line: #262130;
+  --color-pos: #3ccf7a;
+  --color-pos-bg: rgb(60 207 122 / 0.14);
+  --color-neg: #ff6b70;
+  --color-neg-bg: rgb(255 107 112 / 0.14);
+  --color-gauge-off: #262130;
+  --color-chart-3: #f6f4fb;
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
+}
+
+/* Root is fixed at 16px on every width (Tailwind/BoardUI default).
+ * Compact UI scale lives in component classes: see DESIGN-HANDOFF.md, v2 scale. */
+html { font-size: 16px; }
+/* v2: fixed root, no fluid scaling. Wide screens get side margins (content max 1360px). */
+
+html, body { background: var(--color-page); }
+body {
+  font-family: "Urbanist", system-ui, sans-serif;
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "tnum" 0;
+}
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* everything clickable gets the hand */
+a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="radio"], [role="switch"], [role="checkbox"], summary, label[for], select { cursor: pointer; }
+[aria-disabled="true"], button:disabled { cursor: not-allowed; }
+
+/* brand gradients */
+.bg-brand { background: linear-gradient(152deg, #7a17e3 0%, #9443ef 46%, #c3a2ff 100%); }
+.bg-brand-btn { background: linear-gradient(135deg, #8526e9 0%, #a965f2 60%, #c4a6ff 100%); }
+.text-brand { background: linear-gradient(90deg, #8526e9, #b48cf6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* hatch on the active bar (ref: diagonal stripes on the highlighted month) */
+.bar-on { background: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.30) 0 2px, transparent 2px 7px), linear-gradient(180deg, #8526e9 0%, #a965f2 70%, #c4a6ff 100%); }
+
+/* recharts axis text scales with rem */
+.recharts-cartesian-axis-tick text { font-size: 11px; fill: var(--color-text-tertiary); font-family: "Urbanist"; }
+
+/* entrances: fade + rise + tiny blur (BoardUI motion language) */
+@keyframes cm-in { from { opacity: 0; transform: translateY(10px) scale(0.985); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.cm-in { animation: cm-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes cm-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes cm-seg { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes cm-row { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.cm-row { animation: cm-row 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes cm-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(18 161 80 / 0.45); } 50% { box-shadow: 0 0 0 5px rgb(18 161 80 / 0); } }
+.live-dot { animation: cm-pulse 2s ease-in-out infinite; }
+@keyframes cm-flash { from { background: rgb(133 38 233 / 0.10); } to { background: transparent; } }
+.cm-flash { animation: cm-flash 1.6s ease-out; }
+
+/* card hover: lift without scaling text */
+.card-lift { transition: box-shadow 0.2s ease, transform 0.2s ease; }
+.card-lift:hover { box-shadow: var(--shadow-pop); transform: translateY(-2px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-in, .cm-row, .live-dot, .cm-flash { animation: none !important; }
+  .card-lift:hover { transform: none; }
+}
+
+/* thin scrollbars inside cards */
+.thin-scroll { scrollbar-width: thin; scrollbar-color: var(--color-bar) transparent; }

@@ -5,6 +5,9 @@ order: 13
 ---
 # FAQ
 
+**What is an AI trader on Chainmind?**
+An agent that trades Solana tokens by the strategy you wrote in plain words. It has its own coin on pump.fun, and its profit buys back that coin.
+
 **Can the creator change the rules after launch?**
 No. The program has no instruction for it. Create a new agent instead.
 

@@ -1,0 +1,88 @@
+{
+ "pages": [
+  {
+   "slug": "introduction",
+   "title": "What is Chainmind",
+   "section": "Getting started",
+   "order": 1,
+   "file": "01-introduction.md"
+  },
+  {
+   "slug": "quick-start",
+   "title": "Quick start",
+   "section": "Getting started",
+   "order": 2,
+   "file": "02-quick-start.md"
+  },
+  {
+   "slug": "strategy",
+   "title": "Strategy in plain words",
+   "section": "Agents",
+   "order": 3,
+   "file": "03-strategy.md"
+  },
+  {
+   "slug": "onchain",
+   "title": "Rules onchain",
+   "section": "Agents",
+   "order": 4,
+   "file": "04-onchain.md"
+  },
+  {
+   "slug": "verification",
+   "title": "Verification",
+   "section": "Agents",
+   "order": 4.5,
+   "file": "04-verification.md"
+  },
+  {
+   "slug": "coin-economics",
+   "title": "Coin and fees",
+   "section": "Agents",
+   "order": 5,
+   "file": "05-coin-economics.md"
+  },
+  {
+   "slug": "leaderboard-prize",
+   "title": "Leaderboard and daily prize",
+   "section": "Platform",
+   "order": 6,
+   "file": "06-leaderboard-prize.md"
+  },
+  {
+   "slug": "portfolio",
+   "title": "Portfolio",
+   "section": "Platform",
+   "order": 7,
+   "file": "07-portfolio.md"
+  },
+  {
+   "slug": "copy-trading",
+   "title": "Copy trading",
+   "section": "Platform",
+   "order": 8,
+   "file": "08-copy-trading.md"
+  },
+  {
+   "slug": "token-tiers",
+   "title": "Token and tiers",
+   "section": "Platform",
+   "order": 9,
+   "file": "09-token-tiers.md"
+  },
+  {
+   "slug": "faq",
+   "title": "FAQ",
+   "section": "Help",
+   "order": 13,
+   "file": "13-faq.md"
+  },
+  {
+   "slug": "api",
+   "title": "API",
+   "section": "Help",
+   "order": 14,
+   "file": "14-api.md"
+  }
+ ]
+}

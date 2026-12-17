@@ -26,6 +26,8 @@ export class HttpError extends Error {
 export interface DraftInput {
   strategy: string; name: string; ticker: string; description?: string; imageUrl?: string;
   mode: 'burn' | 'holders' | 'private'; creatorWallet: string; parentId?: string | null;
+  /** rulesHash of the preview the user approved (409 if the strategy reads differently now) */
+  expectRulesHash?: string;
   /** logged-in owner (platform user) */
   ownerUserId?: string | null;
   /** platform share of creator fees from the creator's tier (fixed at launch) */
@@ -54,6 +56,9 @@ export function assertWallet(w: string) {
 export async function createDraft(db: DB, llm: LlmClient, inp: DraftInput): Promise<AgentRow> {
   assertWallet(inp.creatorWallet);
   const comp = await compileStrategy(inp.strategy, { llm });
+  // the user approved a preview: never store different rules than the ones shown
+  if (inp.expectRulesHash && comp.onchain.rulesHash !== inp.expectRulesHash)
+    throw new HttpError(409, 'the strategy was read differently this time: press "Check strategy" again and review the rules');
   const id = randomUUID().replace(/-/g, '').slice(0, 16);
   const now = Date.now();
   const s = getSettings(db);
@@ -120,6 +125,7 @@ export async function launchAgent(db: DB, id: string, publicBaseUrl: string): Pr
       const r = await launchCoin(mint, { name: a.name, symbol: a.ticker, uri: `${publicBaseUrl}/v1/agents/${a.id}/metadata.json` }, pdas,
         new PublicKey(platform), splitOf(a), launch.agentSig);
       launch.coinSig = r.createSig; launch.feeSig = r.feeSig; launch.sharingConfig = r.sharingConfig;
+      if (r.forwardSig) launch.preShareFeesSig = r.forwardSig;
       delete launch.mintSecret;
     }
     db.prepare("UPDATE agents SET status = 'live', launch_json = ?, launched_at = ?, run_state = 'idle', updated_at = ? WHERE id = ?")
@@ -183,7 +189,8 @@ export async function verifyOnchain(a: AgentRow, vis: Visible = NONE) {
     creator: d.creator, mode: d.mode, mint: d.mint, ...(vis.forkRoyalties ? { parent: d.parent } : {}), createdSlot: d.createdSlot.toString(),
     limits: { maxTradeLamports: d.maxTradeLamports.toString(), maxTradeBps: d.maxTradeBps, profitBps: d.profitBps, platformFeeBps: d.platformFeeBps },
     counters: { highWaterMark: d.hwm.toString(), totalDeposited: d.totalIn.toString(), profitShared: d.profitShared.toString(), paidOut: d.paidOut.toString(), decisionsLogged: d.logCount.toString(), decisionLogHash: d.logHash },
-    balances: { bank: vault, depositInbox: inbox, rewardPool: reward },
+    // bank = raw lamports of the vault PDA; tradable = above its rent-exempt minimum (what the agent can trade)
+    balances: { bank: vault, bankTradable: Math.max(0, vault - 890_880), depositInbox: inbox, rewardPool: reward },
     feeSharing: sharing,
     immutable: 'The program has no instruction that rewrites rules; the agent bank is a PDA without a private key and has no withdraw instruction.',
   };

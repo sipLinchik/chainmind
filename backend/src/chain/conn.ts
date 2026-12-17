@@ -9,7 +9,7 @@ import { limitedFetch } from '../data/helius.ts';
 let _conn: Connection | null = null;
 export function conn(): Connection {
   if (!_conn) {
-    const c = new Connection(rpcUrl(), { commitment: 'confirmed', fetch: limitedFetch as typeof fetch });
+    const c = new Connection(rpcUrl(), { commitment: 'confirmed', fetch: limitedFetch as typeof fetch, disableRetryOnRateLimit: true });
     // rent per size changes only with a protocol upgrade: one RPC call per size per process
     // (it was asked on every agent tick, 40 agents = 160 calls a minute for a constant)
     const orig = c.getMinimumBalanceForRentExemption.bind(c);
@@ -89,7 +89,34 @@ async function sendIxsOnce(ixs: TransactionInstruction[], signers: Keypair[], op
   try { raw = tx.serialize(); } catch { throw new Error('transaction too large (serialize overflow)'); }
   if (raw.length > 1232) throw new Error(`transaction too large: ${raw.length} bytes`);
   const sig = await c.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 });
-  const res = await c.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
-  if (res.value.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(res.value.err)}`);
+  await confirmSig(c, sig, lastValidBlockHeight);
   return sig;
+}
+
+/**
+ * Confirmation over plain HTTP polling (getSignatureStatuses through the RPC chain) instead of the web3.js
+ * websocket: the websocket is bound to one endpoint, so when that endpoint is down / rate limited a landed
+ * tx was only noticed at blockhash expiry (~90 s). Polling follows the chain failover. Throws on tx error
+ * or when the blockhash expired without the tx landing (then it never will).
+ */
+export async function confirmSig(c: Connection, sig: string, lastValidBlockHeight: number, timeoutMs = 120_000): Promise<void> {
+  const t0 = Date.now();
+  for (let i = 0; ; i++) {
+    await new Promise(r => setTimeout(r, i === 0 ? 400 : 800));
+    const st = await c.getSignatureStatuses([sig]).then(r => r.value[0]).catch(() => undefined);
+    if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
+      if (st.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(st.err)}`);
+      return;
+    }
+    if (i % 4 === 3) {
+      const h = await c.getBlockHeight('confirmed').catch(() => 0);
+      if (h > lastValidBlockHeight) {
+        const last = await c.getSignatureStatuses([sig], { searchTransactionHistory: true }).then(r => r.value[0]).catch(() => null);
+        if (last && !last.err && last.confirmationStatus) return;
+        if (last?.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(last.err)}`);
+        throw new Error(`tx ${sig} expired: blockhash too old, not landed`);
+      }
+    }
+    if (Date.now() - t0 > timeoutMs) throw new Error(`tx ${sig} not confirmed in ${Math.round(timeoutMs / 1000)} s`);
+  }
 }

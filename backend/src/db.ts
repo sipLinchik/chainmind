@@ -185,6 +185,14 @@ const MIGRATIONS = [
     reply_text TEXT, reply_id TEXT, reply_mode TEXT, reply_cost_usd REAL, reply_error TEXT
   )`,
   'CREATE INDEX IF NOT EXISTS x_mentions_status ON x_mentions(status, received_at)',
+  // Helius credit budget (per UTC day and method) and facts that never change (cached forever)
+  `CREATE TABLE IF NOT EXISTS helius_usage (
+    day TEXT NOT NULL, method TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, method)
+  )`,
+  'CREATE TABLE IF NOT EXISTS funded_by (wallet TEXT PRIMARY KEY, funder TEXT, type TEXT, source TEXT NOT NULL, at INTEGER NOT NULL)',
+  // launch facts of a coin: computed once (with_insiders 0/1); facts_json NULL = launch not reachable (too much history)
+  'CREATE TABLE IF NOT EXISTS launch_facts (mint TEXT NOT NULL, with_insiders INTEGER NOT NULL, facts_json TEXT, at INTEGER NOT NULL, PRIMARY KEY (mint, with_insiders))',
 ];
 
 export function openDb(path: string): DB {

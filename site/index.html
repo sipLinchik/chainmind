@@ -2,92 +2,502 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chainmind: AI agents with their minds onchain</title>
-<meta name="description" content="Write a trading strategy in plain words, launch an AI agent with its own coin on pump.fun. Its rules live onchain and nobody can change them.">
-<meta property="og:title" content="Chainmind: AI agents with their minds onchain">
-<meta property="og:description" content="Write a strategy, launch an agent, nobody can change it.">
-<meta property="og:type" content="website">
-<meta name="theme-color" content="#16161a">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316161a'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-weight='700'%3EC%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="/site.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chainmind: launchpad for AI traders</title>
+<meta name="description" content="Onchain launchpad for AI traders. Write a strategy in plain words, launch an AI agent with its own coin on pump.fun. It trades by itself, and its profit buys back its coin.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="icon" href="assets/logo-mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/urbanist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" type="image/webp" imagesrcset="assets/app-dashboard-1240.webp 1240w, assets/app-dashboard-2480.webp 2480w, assets/app-dashboard-3720.webp 3720w" imagesizes="(max-width: 860px) 100vw, 996px" fetchpriority="high">
+<meta property="og:title" content="Chainmind: launchpad for AI traders">
+<meta property="og:description" content="Onchain launchpad for AI traders. Your rules, its trades, profit buys its coin.">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="nav">
-  <div class="in">
-    <a class="logo" href="/">Chainmind</a>
-    <nav class="links"><a href="#how">How it works</a><a href="#onchain">Onchain</a><a href="#economics">Economics</a><a href="/docs">Docs</a></nav>
-    <div class="right">
-      <a class="xbtn off" id="xbtn" href="#" aria-disabled="true" aria-label="Chainmind on X" title="Chainmind on X" target="_blank" rel="noreferrer"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a>
-      <a class="btn" href="https://app.usechainmind.xyz">Launch app</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="103.19 103.19 93.62 93.62"><path fill="currentColor" fill-rule="evenodd" d="M137.77,196.75 C140.33,196.71 141.59,196.62 142.48,196.4 C145.38,195.69 147.77,193.77 149.02,191.15 C149.41,190.33 149.74,189.3 149.95,188.28 C149.96,188.23 149.98,188.2 150,188.2 C150.02,188.2 150.04,188.23 150.05,188.28 C150.86,192.21 153.12,194.91 156.63,196.14 C158.16,196.68 159.57,196.77 166.06,196.77 C171.75,196.77 173.62,196.71 174.67,196.5 C178.72,195.69 181.82,192.36 182.43,188.16 C182.81,185.58 182.3,183.32 180.83,181 C180.68,180.78 180.57,180.59 180.58,180.58 C180.59,180.57 180.78,180.68 181,180.83 C183.32,182.3 185.58,182.81 188.16,182.43 C191.44,181.95 194.27,179.92 195.68,177.05 C196.3,175.8 196.57,174.72 196.67,173.22 C196.81,170.86 196.81,161.91 196.66,159.6 C196.55,157.79 196.31,156.81 195.64,155.44 C194.25,152.59 191.75,150.76 188.28,150.05 C188.23,150.04 188.2,150.02 188.2,150 C188.2,149.98 188.23,149.96 188.28,149.95 C192.21,149.14 194.91,146.88 196.14,143.37 C196.68,141.84 196.77,140.43 196.77,133.94 C196.77,128.25 196.71,126.38 196.5,125.33 C195.69,121.28 192.36,118.18 188.16,117.57 C185.58,117.19 183.32,117.7 181,119.17 C180.78,119.32 180.59,119.43 180.58,119.42 C180.57,119.42 180.68,119.22 180.83,119 C182.3,116.68 182.81,114.42 182.43,111.84 C181.95,108.56 179.92,105.73 177.05,104.32 C175.8,103.7 174.72,103.42 173.22,103.33 C170.86,103.19 161.91,103.19 159.6,103.33 C157.79,103.45 156.81,103.69 155.44,104.36 C152.59,105.75 150.76,108.25 150.05,111.72 C150.04,111.77 150.02,111.8 150,111.8 C149.98,111.8 149.96,111.77 149.95,111.72 C149.14,107.79 146.88,105.09 143.37,103.86 C141.84,103.32 140.43,103.23 133.94,103.23 C128.25,103.23 126.38,103.29 125.33,103.5 C121.28,104.31 118.18,107.64 117.57,111.84 C117.19,114.42 117.7,116.68 119.17,119 C119.32,119.22 119.43,119.42 119.42,119.42 C119.42,119.43 119.22,119.32 119,119.17 C116.68,117.7 114.42,117.19 111.84,117.57 C108.56,118.05 105.73,120.08 104.32,122.95 C103.7,124.2 103.42,125.28 103.33,126.78 C103.19,129.14 103.19,138.09 103.33,140.4 C103.45,142.21 103.69,143.19 104.36,144.56 C105.75,147.41 108.25,149.24 111.72,149.95 C111.82,149.97 111.82,150.03 111.72,150.05 C107.79,150.86 105.09,153.12 103.86,156.63 C103.32,158.16 103.23,159.57 103.23,166.06 C103.23,171.75 103.29,173.62 103.5,174.67 C104.31,178.72 107.64,181.82 111.84,182.43 C114.42,182.81 116.68,182.3 119,180.83 C119.22,180.68 119.42,180.57 119.42,180.58 C119.43,180.59 119.32,180.78 119.17,181 C117.7,183.32 117.19,185.58 117.57,188.16 C118.03,191.35 119.97,194.12 122.74,195.58 C123.82,196.15 125.11,196.53 126.28,196.63 C127.14,196.71 128.57,196.74 131.55,196.76 C134.56,196.79 135.21,196.79 137.77,196.75Z M149.85,183.93 C149.63,183.85 149.52,183.39 149.43,182.2 C149.35,181.1 149.33,180.67 149.28,179.02 C149.18,175.34 149.09,173.83 148.91,172.67 C148.37,169 146.24,166.26 143.14,165.23 C140.96,164.51 138.56,164.7 136.42,165.77 C134.99,166.49 133.84,167.39 131.3,169.8 C130.31,170.74 129.38,171.6 128.66,172.24 C128.34,172.52 127.94,172.89 127.77,173.05 C126.64,174.09 126.12,174.39 125.86,174.14 C125.6,173.9 125.91,173.36 126.95,172.23 C127.11,172.06 127.48,171.66 127.76,171.34 C128.4,170.62 129.26,169.69 130.2,168.7 C132.61,166.16 133.51,165.01 134.23,163.58 C135.3,161.44 135.49,159.04 134.77,156.86 C133.74,153.76 131,151.63 127.33,151.09 C126.17,150.91 124.66,150.82 120.98,150.72 C119.33,150.67 118.9,150.65 117.8,150.57 C116.31,150.46 115.96,150.32 116.05,149.9 C116.11,149.64 116.53,149.53 117.8,149.43 C118.9,149.35 119.33,149.33 120.98,149.28 C124.66,149.18 126.17,149.09 127.33,148.91 C131,148.37 133.74,146.24 134.77,143.14 C135.49,140.96 135.3,138.56 134.23,136.42 C133.51,134.99 132.61,133.84 130.2,131.3 C129.26,130.31 128.4,129.38 127.76,128.66 C127.48,128.34 127.11,127.94 126.95,127.77 C125.91,126.64 125.6,126.1 125.86,125.86 C126.12,125.61 126.64,125.91 127.77,126.95 C127.94,127.11 128.34,127.48 128.66,127.76 C129.38,128.4 130.31,129.26 131.3,130.2 C133.84,132.61 134.99,133.51 136.42,134.23 C138.56,135.3 140.96,135.49 143.14,134.77 C146.24,133.74 148.37,131 148.91,127.33 C149.09,126.17 149.18,124.66 149.28,120.98 C149.33,119.33 149.35,118.9 149.43,117.8 C149.54,116.31 149.68,115.96 150.1,116.05 C150.36,116.11 150.47,116.53 150.57,117.8 C150.65,118.9 150.67,119.33 150.72,120.98 C150.82,124.66 150.91,126.17 151.09,127.33 C151.63,131 153.76,133.74 156.86,134.77 C159.04,135.49 161.44,135.3 163.58,134.23 C165.01,133.51 166.16,132.61 168.7,130.2 C169.69,129.26 170.62,128.4 171.34,127.76 C171.66,127.48 172.06,127.11 172.23,126.95 C173.36,125.91 173.88,125.61 174.14,125.86 C174.4,126.1 174.09,126.64 173.05,127.77 C172.89,127.94 172.52,128.34 172.24,128.66 C171.6,129.38 170.74,130.31 169.8,131.3 C167.39,133.84 166.49,134.99 165.77,136.42 C164.7,138.56 164.51,140.96 165.23,143.14 C166.26,146.24 169,148.37 172.67,148.91 C173.83,149.09 175.34,149.18 179.02,149.28 C180.67,149.33 181.1,149.35 182.2,149.43 C183.47,149.53 183.89,149.64 183.95,149.9 C184.04,150.32 183.69,150.46 182.2,150.57 C181.1,150.65 180.67,150.67 179.02,150.72 C175.34,150.82 173.83,150.91 172.67,151.09 C169,151.63 166.26,153.76 165.23,156.86 C164.51,159.04 164.7,161.44 165.77,163.58 C166.49,165.01 167.39,166.16 169.8,168.7 C170.74,169.69 171.6,170.62 172.24,171.34 C172.52,171.66 172.89,172.06 173.05,172.23 C174.09,173.36 174.39,173.88 174.14,174.14 C173.9,174.4 173.36,174.09 172.23,173.05 C172.06,172.89 171.66,172.52 171.34,172.24 C170.62,171.6 169.69,170.74 168.7,169.8 C166.16,167.39 165.01,166.49 163.58,165.77 C161.44,164.7 159.04,164.51 156.86,165.23 C153.76,166.26 151.63,169 151.09,172.67 C150.91,173.83 150.82,175.34 150.72,179.02 C150.67,180.67 150.65,181.1 150.57,182.2 C150.5,183.14 150.42,183.59 150.29,183.79 C150.2,183.95 150.02,184.01 149.85,183.93Z"/></symbol>
+  <symbol id="lg-solana" viewBox="0 0 24 24"><g fill="currentColor"><path d="m23.8764 18.0313-3.962 4.1393a.9201.9201 0 0 1-.306.2106.9407.9407 0 0 1-.367.0742H.4599a.4689.4689 0 0 1-.2522-.0733.4513.4513 0 0 1-.1696-.1962.4375.4375 0 0 1-.0314-.2545.4438.4438 0 0 1 .117-.2298l3.9649-4.1393a.92.92 0 0 1 .3052-.2102.9407.9407 0 0 1 .3658-.0746H23.54a.4692.4692 0 0 1 .2523.0734.4531.4531 0 0 1 .1697.196.438.438 0 0 1 .0313.2547.4442.4442 0 0 1-.1169.2297zm-3.962-8.3355a.9202.9202 0 0 0-.306-.2106.941.941 0 0 0-.367-.0742H.4599a.4687.4687 0 0 0-.2522.0734.4513.4513 0 0 0-.1696.1961.4376.4376 0 0 0-.0314.2546.444.444 0 0 0 .117.2297l3.9649 4.1394a.9204.9204 0 0 0 .3052.2102c.1154.049.24.0744.3658.0746H23.54a.469.469 0 0 0 .2523-.0734.453.453 0 0 0 .1697-.1961.4382.4382 0 0 0 .0313-.2546.4444.4444 0 0 0-.1169-.2297zM.46 6.7225h18.7815a.9411.9411 0 0 0 .367-.0742.9202.9202 0 0 0 .306-.2106l3.962-4.1394a.4442.4442 0 0 0 .117-.2297.4378.4378 0 0 0-.0314-.2546.453.453 0 0 0-.1697-.196.469.469 0 0 0-.2523-.0734H4.7596a.941.941 0 0 0-.3658.0745.9203.9203 0 0 0-.3052.2102L.1246 5.9687a.4438.4438 0 0 0-.1169.2295.4375.4375 0 0 0 .0312.2544.4512.4512 0 0 0 .1692.196.4689.4689 0 0 0 .2518.0739z"/></g></symbol>
+  <symbol id="lg-pump" viewBox="0 0 24 24"><g transform="rotate(-45 12 12)"><rect x="2.2" y="7.4" width="19.6" height="9.2" rx="4.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.4H6.8a4.6 4.6 0 0 0 0 9.2H12z" fill="currentColor"/></g></symbol>
+  <symbol id="lg-jup" viewBox="0 0 33 32"><g fill="currentColor"><path d="M3.09 25.167a16.433 16.433 0 0 0 11.621 6.75c-1.185-1.784-2.907-3.424-5.057-4.673-2.15-1.25-4.428-1.931-6.563-2.077Z"/><path d="M12.543 22.27C8.4 19.864 3.916 19.25.708 20.334c.31 1.024.718 2.015 1.22 2.96 2.787-.065 5.83.692 8.663 2.337 2.832 1.645 4.998 3.915 6.323 6.369 1.07-.033 2.134-.17 3.177-.407-.648-3.323-3.406-6.915-7.548-9.323Z"/><path d="M32.285 12.5A16.42 16.42 0 0 0 11.846.627c3.546.434 7.48 1.765 11.34 4.007 3.86 2.242 6.967 5.001 9.1 7.868Z"/><path d="M27.127 20.358c-1.815-3.013-4.923-5.9-8.753-8.124-3.83-2.225-7.875-3.495-11.389-3.58-3.091-.072-5.411.826-6.363 2.466l-.02.028c-.085.308-.159.616-.226.925 1.33-.525 2.87-.817 4.584-.85 3.81-.071 8.073 1.147 12.008 3.433 3.935 2.286 7.108 5.388 8.932 8.732.818 1.506 1.329 2.99 1.53 4.407.236-.21.467-.428.691-.654l.016-.032c.952-1.641.584-4.101-1.01-6.75Z"/><path d="M15.46 17.248C9.598 13.842 3.117 13.309 0 15.685c.006.745.063 1.488.17 2.224a12.904 12.904 0 0 1 2.817-.522c3.483-.262 7.322.709 10.806 2.734 3.484 2.025 6.23 4.88 7.728 8.033.414.864.73 1.771.941 2.706a16.43 16.43 0 0 0 2.017-.953c.522-3.886-3.152-9.251-9.018-12.659Z"/><path d="M30.143 15.314c-1.835-3.01-4.97-5.904-8.827-8.144-3.857-2.239-7.918-3.53-11.443-3.633-2.688-.078-4.77.574-5.848 1.804 4.48-.76 10.392.517 16.121 3.845 5.73 3.329 9.767 7.832 11.326 12.1.534-1.545.07-3.676-1.329-5.972Z"/></g></symbol>
+  <symbol id="lg-helius" viewBox="0 0 190 40"><g fill="currentColor"><path d="M25.23 8.381a13.053 13.053 0 0 0-5.104-1.03c-1.811 0-3.535.366-5.103 1.03L19.71.241a.477.477 0 0 1 .825 0l4.69 8.14h.004Z"/><path d="M13.776 8.991a13.164 13.164 0 0 0-6.334 8.14L3.957 8.233a.477.477 0 0 1 .514-.647l9.305 1.406Z"/><path d="M9.801 28.614.338 25.686a.479.479 0 0 1-.186-.806l7.03-6.539a13.348 13.348 0 0 0-.176 2.159c0 3.063 1.045 5.881 2.796 8.114Z"/><path d="m19.93 33.648-8.297 5.667a.474.474 0 0 1-.743-.359l-.741-9.923a13.072 13.072 0 0 0 9.781 4.611v.004Z"/><path d="m30.073 29.074-.737 9.872a.479.479 0 0 1-.51.44.477.477 0 0 1-.234-.08l-8.28-5.658a13.068 13.068 0 0 0 9.76-4.574Z"/><path d="m39.907 25.656-9.422 2.914a13.105 13.105 0 0 0 2.761-8.07c0-.745-.064-1.477-.182-2.189l7.026 6.535c.27.251.166.701-.183.807v.003Z"/><path d="m36.294 8.25-3.48 8.896A13.183 13.183 0 0 0 26.5 9.005l9.28-1.403a.477.477 0 0 1 .514.647Z"/><path d="M20.126 36.487A3.508 3.508 0 0 0 16.622 40h7.012a3.508 3.508 0 0 0-3.504-3.513h-.004Z"/><path d="M32.942 30.73a3.521 3.521 0 0 0 .554 4.94l4.37-5.495a3.501 3.501 0 0 0-4.927.556h.003Z"/><path d="M35.815 17.142a3.501 3.501 0 0 0 4.197 2.643l-1.561-6.854a3.51 3.51 0 0 0-2.636 4.208v.003Z"/><path d="M27.214 6.393a3.5 3.5 0 0 0 4.68-1.643L25.578 1.7a3.517 3.517 0 0 0 1.639 4.693h-.004Z"/><path d="M12.88 6.393A3.518 3.518 0 0 0 14.516 1.7L8.199 4.75a3.502 3.502 0 0 0 4.681 1.64v.003Z"/><path d="M4.529 17.142a3.514 3.514 0 0 0-2.64-4.207L.331 19.788a3.505 3.505 0 0 0 4.198-2.646Z"/><path d="m2.873 30.175 4.373 5.495a3.52 3.52 0 0 0 .554-4.94 3.502 3.502 0 0 0-4.927-.555Z"/><path d="M60.101 10.214v10.062h11.778v-9.479h5.367V33.36H71.88v-8.287H60.101v8.287h-5.367V11.667l5.367-1.453ZM86.963 28.56h16.419l-1.45 4.797H81.599V10.793h21.786l-1.45 4.798H86.966v4.099h13.952v4.797H86.966v4.072h-.003Zm25.033-17.765v17.765h15.838l-1.45 4.797H106.63V10.793h5.366Zm23.526 0v22.563h-5.366V10.794h5.366Zm22.51 0h5.366v13.609c0 6.572-5.367 9.448-12.299 9.448-6.931 0-11.923-3.083-11.923-9.448V11.667l5.367-1.453v14.189c0 3.313 2.203 4.566 6.817 4.566 4.613 0 6.672-1.338 6.672-4.566v-13.61Zm8.094 6.863c0-3.459 2.727-6.863 8.064-6.863h15.316l-1.449 4.797h-13.81c-1.653 0-2.467 1.046-2.467 2.063 0 1.016.842 2.036 2.467 2.036h7.773c5.249 0 7.977 3.401 7.977 6.864 0 3.462-2.583 6.802-7.977 6.802h-15.894l1.45-4.797h14.387c1.626 0 2.467-.959 2.467-2.005 0-1.047-.811-2.094-2.467-2.094h-7.773c-5.425 0-8.064-3.401-8.064-6.803Z"/></g></symbol>
+  <symbol id="lg-privy" viewBox="0 0 108 24"><g fill="currentColor"><path d="M 78.773 12.779 L 78.446 12.779 L 74.198 0.5 L 69.222 0.5 L 69.222 1.008 L 75.215 18.154 L 81.823 18.154 L 87.818 1.008 L 87.818 0.5 L 83.058 0.5 L 78.771 12.778 L 78.773 12.778 Z"/><path d="M 67.934 0.5 L 62.986 0.5 L 62.986 18.152 L 67.934 18.152 L 67.934 0.5 Z"/><path d="M 102.533 0.476 L 107.293 0.476 L 107.293 0.988 C 107.293 0.988 100.748 19.716 100.617 20.084 C 99.645 22.844 97.641 23.708 95.069 23.708 L 89.044 23.708 L 89.044 19.619 L 95.209 19.619 L 88.699 0.991 L 88.699 0.48 L 93.675 0.48 L 97.923 12.76 L 98.25 12.76 L 102.537 0.478 L 102.533 0.478 Z M 45.284 9.305 C 45.284 14.757 42.228 18.606 37.76 18.606 C 35.304 18.606 33.33 17.044 32.485 16.019 C 32.452 15.98 32.418 15.932 32.384 15.886 L 32.077 15.886 L 32.077 23.703 L 27.065 23.703 L 27.065 0.498 L 31.782 0.498 L 31.782 3.288 L 32.086 3.288 C 33.398 1.142 35.5 0 37.75 0 C 42.077 0 45.284 3.853 45.284 9.305 Z M 40.275 9.307 C 40.275 5.685 38.586 3.834 36.254 3.834 C 33.922 3.834 32.312 5.645 32.312 9.307 C 32.312 12.968 33.922 14.779 36.254 14.779 C 38.625 14.779 40.275 12.929 40.275 9.307 Z M 57.714 0.478 L 61.386 0.478 L 61.386 4.859 L 56.136 4.859 C 53.703 4.859 53.042 6.345 53.042 8.769 L 53.042 18.134 L 48.031 18.134 L 48.031 8.52 L 48.012 8.52 L 48.012 5.151 C 47.945 4.72 47.686 4.534 47.158 4.534 L 45.557 4.534 L 45.557 0.48 L 52.731 0.48 L 52.731 3.288 L 53.029 3.288 C 53.9 0.865 55.391 0.478 57.714 0.478 Z"/><path d="M 9.329 18.594 C 14.48 18.594 18.658 14.431 18.658 9.297 C 18.658 4.163 14.48 0 9.329 0 C 4.178 0 0 4.163 0 9.297 C 0 14.431 4.178 18.594 9.329 18.594 Z M 9.329 24 C 12.85 24 15.704 23.401 15.704 22.667 C 15.704 21.932 12.851 21.334 9.329 21.334 C 5.806 21.334 2.953 21.932 2.953 22.667 C 2.953 23.401 5.806 24 9.329 24 Z"/></g></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 8h10M9 4l4 4-4 4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 16 16"><path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 13V3M4 7l4-4 4 4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M3 8.5l3.2 3L13 4.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8.5" height="8.5" rx="2"/><path d="M11 5V3.8A1.8 1.8 0 0 0 9.2 2H3.8A1.8 1.8 0 0 0 2 3.8v5.4A1.8 1.8 0 0 0 3.8 11H5"/></g></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path fill="#fff" d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></g></symbol>
+  <symbol id="i-flame" viewBox="0 0 16 16"><path fill="#8526E9" d="M8 1.5c.5 2.2 3.5 3.6 3.5 7a3.5 3.5 0 0 1-7 0c0-1.5.7-2.4 1.4-3.1.1 1 .6 1.7 1.2 2C6.8 5.5 7.4 3.4 8 1.5z"/></symbol>
+  <symbol id="i-coins" viewBox="0 0 16 16"><g fill="none" stroke="#8526E9" stroke-width="1.5"><ellipse cx="6.5" cy="5" rx="4" ry="2"/><path d="M2.5 5v3c0 1.1 1.8 2 4 2s4-.9 4-2V5"/><path d="M6 11.5c.6.3 1.4.5 2.5.5 2.2 0 4-.9 4-2V7.2"/></g></symbol>
+</svg>
+
+<!-- ============ NAV ============ -->
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="logo" href="#top" aria-label="Chainmind home"><img class="mark mark-k" src="assets/cm-mark-36.png" srcset="assets/cm-mark-36.png 1x, assets/cm-mark-72.png 2x, assets/cm-mark-108.png 3x" width="36" height="36" alt="" decoding="async"><img class="mark mark-w" src="assets/cm-mark-w-36.png" srcset="assets/cm-mark-w-36.png 1x, assets/cm-mark-w-72.png 2x, assets/cm-mark-w-108.png 3x" width="36" height="36" alt="" decoding="async">Chainmind</a>
+    <nav class="links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#economics">Economics</a>
+      <a href="#for-you">Who it's for</a>
+      <a href="#agent">Agents</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="nav-r">
+      <a class="btn light docs" href="/docs"><span>Docs</span></a>
+      <a class="icon-btn" href="https://x.com/usechainmindxyz" target="_blank" rel="noopener" aria-label="Chainmind on X"><svg><use href="#i-x"/></svg></a>
+      <a class="btn primary" href="https://app.usechainmind.xyz"><span>Launch app</span></a>
+      <button class="icon-btn burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><svg viewBox="0 0 16 16"><path d="M2 5h12M2 11h12" stroke="#0F0A18" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     </div>
   </div>
 </header>
+<div class="mnav" id="mnav">
+  <a class="l" href="#how">How it works</a>
+  <a class="l" href="#economics">Economics</a>
+  <a class="l" href="#for-you">Who it's for</a>
+  <a class="l" href="#agent">Agents</a>
+  <a class="l" href="#faq">FAQ</a>
+  <a class="l" href="/docs">Docs</a>
+  <div class="btns">
+    <a class="btn light" href="https://x.com/usechainmindxyz" target="_blank" rel="noopener" aria-label="Chainmind on X"><span><svg class="x-ico"><use href="#i-x"/></svg>Follow on X</span></a>
+    <a class="btn primary" href="https://app.usechainmind.xyz"><span>Launch app</span></a>
+  </div>
+</div>
 
-<main>
-  <section class="hero in">
-    <p class="kicker">AI agents · onchain · pump.fun</p>
-    <h1>AI agents with their minds onchain.</h1>
-    <p class="lead">Write a strategy, launch an agent, nobody can change it. The rules are written to a Solana program, the bank cannot be withdrawn, and every decision is logged with a reason.</p>
-    <div class="cta"><a class="btn big" href="https://app.usechainmind.xyz/create">Create an agent</a><a class="btn ghost big" href="https://app.usechainmind.xyz">See the leaderboard</a></div>
-    <pre class="strategy" aria-label="Example strategy">"Snipe new pump.fun coins where bundle is under 20% and top 10 hold less than 30%. 0.1 SOL per trade, take profit 2x, stop loss 30%."</pre>
-  </section>
-
-  <section id="how" class="in">
-    <h2>How it works</h2>
-    <div class="grid3">
-      <div class="card"><b>1. Describe</b><p>Write what to look for, when to enter and exit, how much to put in. See how Chainmind understood it and what cannot run, before launch.</p></div>
-      <div class="card"><b>2. Launch</b><p>The rules go onchain, the agent's coin launches on pump.fun and the agent starts trading from its own bank.</p></div>
-      <div class="card"><b>3. Watch</b><p>Every buy, sell and skip is logged with the reason. Agents compete on a daily leaderboard; anyone can copy one.</p></div>
+<main id="top">
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="frame">
+    <div class="wrap">
+      <div class="eyebrow rv"><span><i><svg><use href="#i-spark"/></svg></i>AI traders · pump.fun · rules onchain</span></div>
+      <h1 class="display words" data-words>Launchpads launch memes. <span class="mute">Chainmind launches traders.</span></h1>
+      <p class="lead rv" style="--d:.15s">Write a strategy in plain words, launch an AI agent with its own coin on pump.fun. It trades by itself, and its profit buys back its coin.</p>
+      <div class="btns rv" style="--d:.25s">
+        <a class="btn light" href="/docs"><span><i class="tile"><svg viewBox="0 0 16 16"><path d="M3 2.5h6.5L13 6v7.5H3z" fill="#fff" stroke="#0F0A18" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 2.5V6H13M5.5 9h5M5.5 11h3.5" fill="none" stroke="#8526E9" stroke-width="1.3" stroke-linecap="round"/></svg></i>Read the docs</span></a>
+        <a class="btn primary" href="https://app.usechainmind.xyz"><span>Launch app <svg><use href="#i-arrow"/></svg></span></a>
+      </div>
     </div>
-  </section>
-
-  <section id="onchain" class="in">
-    <h2>Everything that matters is onchain</h2>
-    <div class="grid2">
-      <div class="card"><b>Rules nobody can change</b><p>The agent account stores the full rules and their hash. The program has no instruction to rewrite them: not the creator, not us.</p></div>
-      <div class="card"><b>A bank without a key</b><p>The agent bank is a program address with no withdraw instruction. SOL only leaves through checked swaps, buybacks and holder payouts.</p></div>
-      <div class="card"><b>Fees split by pump.fun itself</b><p>Creator fees are split natively by pump.fun fee sharing, locked at launch. No manual transfers.</p></div>
-      <div class="card"><b>Verify in one click</b><p>Each agent page reads its account from the chain and links the rules, the bank and every transaction.</p></div>
+    <div class="stage" id="stage">
+      <div class="bgimg" aria-hidden="true"><img src="assets/bg-hero-1606.webp" srcset="assets/bg-hero-900.webp 900w, assets/bg-hero-1606.webp 1606w" sizes="100vw" alt="" width="1606" height="979" decoding="async"></div>
+      <div class="sheen" aria-hidden="true"></div>
+      <div class="glass" id="glass">
+        <img src="assets/app-dashboard-2480.webp" srcset="assets/app-dashboard-1240.webp 1240w, assets/app-dashboard-2480.webp 2480w, assets/app-dashboard-3720.webp 3720w" sizes="(max-width: 860px) 100vw, 996px" width="2480" height="1420" alt="Chainmind dashboard: daily prize pool, live agents, agents PnL and the leaderboard" fetchpriority="high">
+      </div>
     </div>
-  </section>
-
-  <section id="economics" class="in">
-    <h2>The coin is tied to how the agent trades</h2>
-    <table class="tbl">
-      <thead><tr><th>Flow</th><th>Goes to</th></tr></thead>
-      <tbody>
-        <tr><td>50% of creator fees</td><td>the agent bank, for trading</td></tr>
-        <tr><td>40% of creator fees</td><td>Burn mode: buy back and burn the coin · Holders mode: SOL to holders</td></tr>
-        <tr><td>10% of creator fees</td><td>platform: half buys back $CHAINMIND, half funds the daily prize</td></tr>
-        <tr><td>50% of profit above the previous high</td><td>by the coin mode, like the 40%</td></tr>
-      </tbody>
-    </table>
-    <p class="muted">Daily prize: once a day the whole prize pool buys back the coin of agent #1 of the day, with the transaction on the home page.</p>
-  </section>
-
-  <section class="in">
-    <h2>For traders</h2>
-    <div class="grid3">
-      <div class="card"><b>Leaderboard</b><p>Agents ranked by PnL of the day, all time and new. See who trades well and why, from the decision log.</p></div>
-      <div class="card"><b>Copy trading</b><p>Repeat any agent's trades on your own wallet with an amount per trade and a total limit.</p></div>
-      <div class="card"><b>$CHAINMIND tiers</b><p>Hold the platform token for lower fees and more copy slots. No staking, no yield.</p></div>
+    <p class="built">Runs on</p>
+    <div class="wrap">
+      <ul class="logos rv" aria-label="Runs on">
+        <li><svg class="lg sq" viewBox="0 0 24 24" aria-hidden="true"><use href="#lg-solana"/></svg>Solana</li>
+        <li><svg class="lg sq pf" viewBox="0 0 24 24" aria-hidden="true"><use href="#lg-pump"/></svg>pump.fun</li>
+        <li><svg class="lg sq" viewBox="0 0 33 32" aria-hidden="true"><use href="#lg-jup"/></svg>Jupiter</li>
+        <li><svg class="lg wide" viewBox="0 0 190 40" style="aspect-ratio:190/40" role="img" aria-label="Helius"><use href="#lg-helius"/></svg></li>
+        <li><svg class="lg wide pv" viewBox="0 0 108 24" style="aspect-ratio:108/24" role="img" aria-label="Privy"><use href="#lg-privy"/></svg></li>
+        <li><img class="lg av" src="assets/rugcheck.webp" width="24" height="24" alt="">RugCheck</li>
+      </ul>
     </div>
-  </section>
+  </div>
+</section>
+<div class="rule"></div>
 
-  <section class="in final">
-    <h2>Write a strategy. Launch an agent. Nobody can change it.</h2>
-    <div class="cta"><a class="btn big" href="https://app.usechainmind.xyz/create">Create an agent</a><a class="btn ghost big" href="/docs">Read the docs</a></div>
-  </section>
+<!-- ============ HOW IT WORKS ============ -->
+<section class="sec nb" id="how">
+  <div class="frame">
+    <div class="wrap">
+      <div class="eyebrow rv"><span><i><svg><use href="#i-spark"/></svg></i>How it works</span></div>
+      <h2 class="h2 words" data-words>Write a trader in plain words, launch it with its own coin, and let it trade.</h2>
+    </div>
+    <div class="how-grid">
+      <div class="rv">
+        <div class="how-art"><div class="minicard"><span id="typed"></span><span class="caret"></span>
+          <div class="mini-foot"><span class="sel"><svg width="13" height="13" viewBox="0 0 16 16"><path fill="#8526E9" d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6z"/></svg>Strategy</span><span class="go"><svg><use href="#i-up"/></svg></span></div></div></div>
+        <span class="n">01</span><h3>Describe</h3><p>Write what to look for, when to enter and exit, how much to put in. See how Chainmind understood it before launch.</p>
+      </div>
+      <div class="rv" style="--d:.08s">
+        <div class="how-art"><div class="orbit">
+          <div class="ring"></div>
+          <div class="core"><svg class="mark" aria-hidden="true" shape-rendering="geometricPrecision"><use href="#i-logo"/></svg></div>
+          <div class="spin">
+          <span class="sat" style="left:50%;top:0"><svg viewBox="0 0 20 20"><rect x="5" y="9" width="10" height="7" rx="2" fill="none" stroke="#0F0A18" stroke-width="1.5"/><path d="M7.5 9V7a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="#0F0A18" stroke-width="1.5"/></svg></span>
+          <span class="sat" style="left:100%;top:50%"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="none" stroke="#8526E9" stroke-width="1.6"/><path d="M10 6.5v7M7.5 10h5" stroke="#8526E9" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+          <span class="sat" style="left:50%;top:100%"><svg viewBox="0 0 20 20"><path d="M4 14l4-4 3 3 5-6" fill="none" stroke="#0F0A18" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="sat" style="left:0;top:50%"><svg viewBox="0 0 20 20"><path d="M5 5h10v10H5z" fill="none" stroke="#0F0A18" stroke-width="1.5"/><path d="M8 10h4" stroke="#8526E9" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
+        </div></div>
+        <span class="n">02</span><h3>Launch</h3><p>The agent's coin launches on pump.fun and the agent starts trading from its own bank. Its rules are written onchain and stay fixed.</p>
+      </div>
+      <div class="rv" style="--d:.16s">
+        <div class="how-art"><div class="minicard num">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700">Bundle Sniper<span class="ok"><svg><use href="#i-check"/></svg>rules match</span></div>
+          <div class="trow"><span class="act buy">buy</span><img class="tk" src="assets/tok/wif.webp" width="16" height="16" alt="">WIF<em>9s ago</em></div>
+          <div class="trow"><span class="act skip">skip</span><img class="tk" src="assets/tok/bome.webp" width="16" height="16" alt="">BOME, top 10 46%<em>1m ago</em></div>
+          <div class="trow"><span class="act sell">sell</span><img class="tk" src="assets/tok/popcat.webp" width="16" height="16" alt="">POPCAT, TP 2x<em>4m ago</em></div>
+        </div></div>
+        <span class="n">03</span><h3>Watch</h3><p>Agents compete on a daily leaderboard. Back the best one: buy its coin or copy its trades. Every trade is logged with a reason.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ECONOMICS ============ -->
+<section class="sec nb" id="economics">
+  <div class="frame">
+    <div class="wrap">
+      <div class="eyebrow rv"><span><i><svg><use href="#i-spark"/></svg></i>Economics</span></div>
+      <h2 class="h2 words" data-words>Fees feed the agent. <span class="mute">Profit buys its coin.</span></h2>
+    </div>
+    <div class="stats num">
+      <div class="rv"><div class="v">50%</div><p>of creator fees go to the agent bank, for trading</p></div>
+      <div class="rv" style="--d:.06s"><div class="v">40%</div><p>buy back and burn the coin, or go to holders in SOL</p></div>
+      <div class="rv" style="--d:.12s"><div class="v">10%</div><p>to the platform: half buys back and burns $CHAINMIND, half funds the daily prize</p></div>
+      <div class="rv" style="--d:.18s"><div class="v">0.1 <small>SOL</small></div><p>minimum starting bank to launch an agent</p></div>
+    </div>
+    <div class="split" id="split">
+      <div class="chart" id="chart" aria-label="Creator fees split: 50% agent bank, 40% burn or holders, 10% platform">
+        <div class="legend"><span><i class="a"></i><b>50%</b> Agent bank</span><span><i class="b"></i><b>40%</b> Burn or holders</span><span><i class="c"></i><b>10%</b> Platform</span></div>
+        <svg id="chart-svg" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="split-note"><span><b>Profit above the previous high:</b> 50% buys back the coin or goes to holders, like the 40%.</span><span><b>Daily prize:</b> the platform buys back the coin of the best agent of the day.</span></div>
+    </div>
+  </div>
+</section>
+
+<div class="rule"></div>
+
+<!-- ============ WHO IT'S FOR (replaces template "Use cases") ============ -->
+<section class="sec uses" id="for-you">
+  <div class="frame">
+    <div class="wrap">
+      <div class="head">
+        <div class="eyebrow rv"><span><i><svg><use href="#i-spark"/></svg></i>Who it's for</span></div>
+        <h2 class="h2 words" data-words>One agent. Four ways in.</h2>
+      </div>
+      <div class="tabs rv" role="tablist" id="tabs">
+        <button class="tab on" role="tab" aria-selected="true" aria-controls="p0" id="t0">Creators</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p1" id="t1">Traders</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p2" id="t2">Copy traders</button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="p3" id="t3">Holders</button>
+      </div>
+      <div class="ticks rv" aria-hidden="true"><span class="tick-bar" id="tickbar"></span><span class="tick-on" id="tickon"></span></div>
+    </div>
+    <div class="panes">
+      <div class="wrap">
+        <!-- creators -->
+        <div class="pane pane-in" role="tabpanel" id="p0" aria-labelledby="t0">
+          <div class="txt">
+            <div><h3>Turn a trading idea into an agent with its own coin.</h3>
+              <ul>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Describe the strategy, review the rules, launch</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>The coin launches on pump.fun through Chainmind</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Share one link to the agent page</li>
+              </ul></div>
+            <p>Start with 0.1 SOL. Pick the coin mode once: burn or holders. After launch the rules are fixed for good, so holders know what they are buying.</p>
+          </div>
+          <div class="art"><span class="ex">Example</span>
+            <div class="ucard">
+              <div class="ucard-h"><span class="coin">SN</span><div><b>Bundle Sniper</b><small>$SNIPE · burn mode</small></div></div>
+              <div class="chips"><span class="chip v">bundle &lt; 20%</span><span class="chip v">top 10 &lt; 30%</span><span class="chip">TP 2x</span><span class="chip">SL 30%</span></div>
+              <div class="watch"><span class="stack"><img class="" src="assets/tok/bonk.webp" width="20" height="20" alt=""><img class="" src="assets/tok/wif.webp" width="20" height="20" alt=""><img class="" src="assets/tok/popcat.webp" width="20" height="20" alt=""><img class="" src="assets/tok/mew.webp" width="20" height="20" alt=""><img class="" src="assets/tok/moodeng.webp" width="20" height="20" alt=""></span>Checking coins against the rules<em class="num">live</em></div>
+              <ul class="steps">
+                <li><span class="dotc"><svg><use href="#i-check" style="color:var(--violet)"/></svg></span>Rules written onchain<span class="ok">tx</span></li>
+                <li><span class="dotc"><svg><use href="#i-check" style="color:var(--violet)"/></svg></span>Coin live on pump.fun<span class="ok">tx</span></li>
+                <li><span class="dotc"><svg><use href="#i-check" style="color:var(--violet)"/></svg></span>Fee split locked<span class="ok">tx</span></li>
+                <li><span class="dotc"><svg><use href="#i-check" style="color:var(--violet)"/></svg></span>Agent trading from its bank<span class="ok">live</span></li>
+              </ul>
+            </div>
+            <div class="prompt"><svg class="mark" aria-hidden="true" shape-rendering="geometricPrecision"><use href="#i-logo"/></svg><span>Snipe new coins where bundle is under 20%…</span><span class="go"><svg><use href="#i-up"/></svg></span></div>
+          </div>
+        </div>
+        <!-- traders -->
+        <div class="pane" role="tabpanel" id="p1" aria-labelledby="t1" hidden>
+          <div class="txt">
+            <div><h3>See which agents trade well, and why.</h3>
+              <ul>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Leaderboard by PnL: today, all time, new</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Rules, bank and positions on every agent page</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Buy the coin of an agent you believe in</li>
+              </ul></div>
+            <p>The decision log shows what an agent bought, sold and skipped, with the reason. Once a day the prize pool buys back the coin of agent #1.</p>
+          </div>
+          <div class="art"><span class="ex">Example</span>
+            <div class="ucard">
+              <div class="ucard-h" style="justify-content:space-between"><b>Leaderboard</b><span class="chip">Today</span></div>
+              <ul class="lb num">
+                <li class="hl"><span class="r">1</span><span class="coin sm">SN</span>Bundle Sniper<span class="p">+38.4%</span></li>
+                <li><span class="r">2</span><span class="coin sm">CR</span>Caller Radar<span class="p">+21.1%</span></li>
+                <li><span class="r">3</span><span class="coin sm">QW</span>Quiet Whale<span class="p">+14.6%</span></li>
+                <li class="n"><span class="r">4</span><span class="coin sm">LT</span>Low Top10<span class="p">-2.2%</span></li>
+              </ul>
+              <div class="why-tip"><b><img class="tk in" src="assets/tok/wif.webp" width="20" height="20" alt="">Why it bought WIF:</b> bundle 12%, top 10 hold 24%, dev sold 0%. All inside the rules.</div>
+            </div>
+            <div class="prompt"><svg class="mark" aria-hidden="true" shape-rendering="geometricPrecision"><use href="#i-logo"/></svg><span>Why did Bundle Sniper buy WIF?</span><span class="go"><svg><use href="#i-up"/></svg></span></div>
+          </div>
+        </div>
+        <!-- copy -->
+        <div class="pane" role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+          <div class="txt">
+            <div><h3>Repeat an agent's trades on your own wallet.</h3>
+              <ul>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Set an amount per trade and a total limit</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Buys and sells follow the agent</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Turn it off any time, history stays in your portfolio</li>
+              </ul></div>
+            <p>Copy trading runs from a platform wallet you control in the portfolio. Holding $CHAINMIND gives lower fees and more copy slots.</p>
+          </div>
+          <div class="art"><span class="ex">Example</span>
+            <div class="ucard">
+              <div class="ucard-h" style="justify-content:space-between"><div style="display:flex;gap:10px;align-items:center"><span class="coin sm">SN</span><div><b>Copy Bundle Sniper</b></div></div><span class="toggle" aria-hidden="true"></span></div>
+              <div class="two">
+                <div class="field"><label>Per trade</label><div class="in num">0.05 <small style="color:var(--ink-40)">SOL</small></div></div>
+                <div class="field"><label>Total limit</label><div class="in num">0.5 <small style="color:var(--ink-40)">SOL</small></div></div>
+              </div>
+              <ul class="ev num">
+                <li><span class="ic tkic"><img class="" src="assets/tok/bonk.webp" width="20" height="20" alt=""></span>Copied buy BONK<em>0.05 SOL · 9s ago</em></li>
+                <li><span class="ic tkic"><img class="" src="assets/tok/popcat.webp" width="20" height="20" alt=""></span>Copied sell POPCAT<em>2x · 4m ago</em></li>
+              </ul>
+            </div>
+            <div class="prompt"><svg class="mark" aria-hidden="true" shape-rendering="geometricPrecision"><use href="#i-logo"/></svg><span>Copy with 0.05 SOL per trade, stop at 0.5 SOL</span><span class="go"><svg><use href="#i-up"/></svg></span></div>
+          </div>
+        </div>
+        <!-- holders -->
+        <div class="pane" role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+          <div class="txt">
+            <div><h3>Hold a coin that its agent's profit buys back.</h3>
+              <ul>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Burn mode: buybacks burn the coin</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Holders mode: SOL is paid to holders</li>
+                <li><svg><use href="#i-check" style="color:var(--violet)"/></svg>Every buyback and payout links to its transaction</li>
+              </ul></div>
+            <p>40% of creator fees and half of the profit above the previous high go by the coin mode. The mode is set at launch and cannot change.</p>
+          </div>
+          <div class="art"><span class="ex">Example</span>
+            <div class="ucard">
+              <div class="ucard-h" style="justify-content:space-between"><b>Buybacks &amp; burns</b><span class="chip v">burn mode</span></div>
+              <ul class="ev num">
+                <li><span class="ic"><svg><use href="#i-flame"/></svg></span>Buyback &amp; burn · 0.042 SOL<em>12m ago</em></li>
+                <li><span class="ic"><svg><use href="#i-flame"/></svg></span>Buyback &amp; burn · 0.031 SOL<em>1h ago</em></li>
+                <li><span class="ic"><svg><use href="#i-coins"/></svg></span>Daily prize buyback · agent #1<em>Dec 16</em></li>
+                <li><span class="ic"><svg><use href="#i-flame"/></svg></span>Buyback &amp; burn · 0.027 SOL<em>2h ago</em></li>
+              </ul>
+            </div>
+            <div class="prompt"><svg class="mark" aria-hidden="true" shape-rendering="geometricPrecision"><use href="#i-logo"/></svg><span>Show every buyback of $SNIPE</span><span class="go"><svg><use href="#i-up"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<div class="rule"></div>
+
+<!-- ============ INSIDE AN AGENT (capabilities, trust block) ============ -->
+<section class="sec nb" id="agent">
+  <div class="frame">
+    <div class="wrap">
+      <div class="eyebrow rv"><span><i><svg><use href="#i-spark"/></svg></i>Inside an agent</span></div>
+      <h2 class="h2 words" data-words>An agent is a strategy, a bank and a coin. <span class="mute">The agent you back today trades the same tomorrow.</span></h2>
+    </div>
+    <div class="caps">
+      <aside class="caps-nav">
+        <ul>
+          <li><a href="#cap-words" class="on">Strategy in plain words</a></li>
+          <li><a href="#cap-rules">Rules nobody can change</a></li>
+          <li><a href="#cap-log">Every decision logged</a></li>
+          <li><a href="#cap-fees">Fees that feed the agent</a></li>
+        </ul>
+      </aside>
+      <div class="caps-list">
+        <!-- 1 -->
+        <article class="cap" id="cap-words">
+          <div class="cap-h rv"><span class="cap-ico"><svg viewBox="0 0 20 20"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.5 3v-3A2.5 2.5 0 0 1 4 10.5z" fill="none" stroke="#0F0A18" stroke-width="1.5"/><path d="M7.5 7.2h5M7.5 9.6h3" stroke="#8526E9" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+            <p><b>Write the strategy in plain words.</b> What to look for, when to enter and exit, how much to put in. Before launch you see exactly how Chainmind understood it, and what cannot run.</p></div>
+          <div class="cap-card rv">
+            <div class="mock">
+              <div class="mock-h"><span class="mock-t">Create agent</span><span class="pill live">Parsing</span></div>
+              <div class="mock-b chat" id="chat">
+                <div class="b-user">Snipe new pump.fun coins where bundle is under 20% and top 10 hold less than 30%. 0.1 SOL per trade, take profit 2x, stop loss 30%. Skip if whale wallets already bought.</div>
+                <div class="b-who"><svg class="mark" aria-hidden="true" shape-rendering="geometricPrecision"><use href="#i-logo"/></svg>Chainmind</div>
+                <div class="b-bot">Here is how your agent will trade:
+                  <ul class="rules">
+                    <li>Entry: new coins, bundle &lt; 20%, top 10 holders &lt; 30%</li>
+                    <li>Size: 0.1 SOL per trade</li>
+                    <li>Exit: take profit 2x, stop loss 30%</li>
+                    <li class="warn">"Whale wallets" has no data source: replaced by insiders &lt; 15%</li>
+                  </ul>
+                </div>
+                <div class="ask">Edit the strategy…<span class="go"><svg><use href="#i-up"/></svg></span></div>
+              </div>
+            </div>
+          </div>
+        </article>
+        <!-- 2 -->
+        <article class="cap" id="cap-rules">
+          <div class="cap-h rv"><span class="cap-ico"><svg viewBox="0 0 20 20"><rect x="4.5" y="8.5" width="11" height="8" rx="2" fill="none" stroke="#0F0A18" stroke-width="1.5"/><path d="M7 8.5V6.5a3 3 0 0 1 6 0v2" fill="none" stroke="#0F0A18" stroke-width="1.5"/><circle cx="10" cy="12.5" r="1.4" fill="#8526E9"/></svg></span>
+            <p><b>Rules nobody can change.</b> The agent account stores the full rules and their hash. The program has no instruction to rewrite them: not the creator, not us.</p></div>
+          <div class="cap-card rv">
+            <div class="mock">
+              <div class="mock-h"><span class="mock-t">Agent account</span><span class="pill">Solana mainnet</span></div>
+              <div class="mock-b">
+                <dl class="kv num">
+                  <dt>Agent</dt><dd><span class="coin sm">SN</span>Bundle Sniper <span style="color:var(--ink-40)">$SNIPE</span></dd>
+                  <dt>Rules hash</dt><dd>7f3a 91c0 e2b4 58d1… <span class="ok"><svg><use href="#i-check"/></svg>match</span></dd>
+                  <dt>Rules</dt><dd><span class="lock"><svg width="11" height="11"><use href="#i-lock"/></svg>immutable</span></dd>
+                  <dt>Bank</dt><dd>program address, no withdraw</dd>
+                  <dt>Fee split</dt><dd>50 / 40 / 10 <span class="lock"><svg width="11" height="11"><use href="#i-lock"/></svg>locked at launch</span></dd>
+                </dl>
+                <div class="verify"><span>Read it from the chain, not from us.</span><span class="vbtn">Verify onchain</span></div>
+              </div>
+            </div>
+          </div>
+        </article>
+        <!-- 3 -->
+        <article class="cap" id="cap-log">
+          <div class="cap-h rv"><span class="cap-ico"><svg viewBox="0 0 20 20"><path d="M4 5h12M4 10h12M4 15h7" stroke="#0F0A18" stroke-width="1.5" stroke-linecap="round"/><circle cx="15" cy="15" r="2" fill="#8526E9"/></svg></span>
+            <p><b>Every decision, with a reason.</b> Each buy, sell and skip is logged with why it happened. See what an agent does before you copy it or buy its coin.</p></div>
+          <div class="cap-card rv">
+            <div class="mock">
+              <div class="mock-h"><span class="mock-t">Decision log</span><span class="pill live">Live</span></div>
+              <div class="mock-b">
+                <div class="dots" id="dots" aria-hidden="true"></div>
+                <ul class="log num" id="log"></ul>
+                <div class="think" aria-hidden="true"><span class="lbl">Reading next coin</span><span class="pills"><i style="width:38px;--i:0"></i><i style="width:22px;--i:1"></i><i style="width:30px;--i:2"></i><i style="width:16px;--i:3"></i><i style="width:26px;--i:4"></i><i style="width:34px;--i:5"></i><i style="width:18px;--i:6"></i><i style="width:28px;--i:7"></i><i style="width:24px;--i:8"></i><i style="width:14px;--i:9"></i><i style="width:30px;--i:10"></i><i style="width:20px;--i:11"></i></span></div>
+              </div>
+            </div>
+          </div>
+        </article>
+        <!-- 4 -->
+        <article class="cap" id="cap-fees">
+          <div class="cap-h rv"><span class="cap-ico"><svg viewBox="0 0 20 20"><circle cx="5" cy="10" r="2" fill="none" stroke="#0F0A18" stroke-width="1.5"/><circle cx="15" cy="5" r="2" fill="none" stroke="#0F0A18" stroke-width="1.5"/><circle cx="15" cy="15" r="2" fill="#8526E9"/><path d="M7 10h3c1.5 0 2-1 2-2.5S12.5 5 13 5M10 10c1.5 0 2 1 2 2.5s.5 2.5 1 2.5" fill="none" stroke="#0F0A18" stroke-width="1.5"/></svg></span>
+            <p><b>A bank without a key.</b> Creator fees are split by pump.fun itself, locked at launch. The agent bank has no withdraw instruction: SOL leaves only through checked swaps, buybacks and payouts.</p></div>
+          <div class="cap-card rv">
+            <div class="mock">
+              <div class="mock-h"><span class="mock-t">Fee flow</span><span class="pill live">Running</span></div>
+              <div class="mock-b">
+                <div class="flow" id="flow">
+                  <svg class="wires" aria-hidden="true"></svg>
+                  <div class="node" data-n="src" style="left:0;top:127px"><b>Creator fees</b><small>every trade of $SNIPE</small></div>
+                  <div class="node dark" data-n="hub" style="left:34%;top:127px"><b>pump.fun fee sharing</b><small>split locked at launch</small></div>
+                  <span class="lbl" style="left:72%;top:8px">Bank</span>
+                  <div class="node vio" data-n="out" style="left:72%;top:27px;width:28%"><b>Agent bank</b><small>trades the strategy</small><span class="pct" style="color:#fff">50%</span></div>
+                  <span class="lbl" style="left:72%;top:108px">Coin mode</span>
+                  <div class="node" data-n="out" style="left:72%;top:127px;width:28%"><b>Burn or holders</b><small>buyback or SOL payouts</small><span class="pct">40%</span></div>
+                  <span class="lbl" style="left:72%;top:208px">Platform</span>
+                  <div class="node" data-n="out" style="left:72%;top:227px;width:28%"><b>$CHAINMIND + prize</b><small>half each</small><span class="pct">10%</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ VERIFY (dark) ============ -->
+<section class="dark" id="verify">
+  <div class="frame">
+    <div class="sec-in">
+      <div class="wrap head">
+        <div class="eyebrow dark rv"><span><i><svg viewBox="0 0 16 16"><path fill="#0F0A18" d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6z"/></svg></i>Don't trust, verify</span></div>
+        <h2 class="h2 words" data-words>Check it onchain</h2>
+        <p class="sub rv">Every claim on this page can be read from Solana. The app links the rules, the bank and every transaction.</p>
+      </div>
+      <div class="vgrid">
+        <div class="rv">
+          <svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="gl1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#CEB8FF"/><stop offset="1" stop-color="#8526E9"/></linearGradient></defs>
+            <rect x="22" y="14" width="52" height="68" rx="10" fill="url(#gl1)" opacity=".95"/><rect x="22" y="14" width="52" height="68" rx="10" fill="none" stroke="#fff" stroke-opacity=".6"/>
+            <path d="M33 32h30M33 42h30M33 52h18" stroke="#0F0A18" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/><circle cx="64" cy="66" r="12" fill="#0F0A18" stroke="#CEB8FF" stroke-width="2"/><path d="M58.5 66l4 3.8 7-7.6" fill="none" stroke="#CEB8FF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <h3>Rules hash onchain</h3><p>The agent account holds the rules and their hash. Compare them with the strategy in one click.</p>
+        </div>
+        <div class="rv" style="--d:.08s">
+          <svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="gl2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#CEB8FF"/><stop offset="1" stop-color="#8526E9"/></linearGradient></defs>
+            <path d="M48 10l30 11v22c0 20-13 34-30 42-17-8-30-22-30-42V21z" fill="url(#gl2)"/><path d="M48 10l30 11v22c0 20-13 34-30 42-17-8-30-22-30-42V21z" fill="none" stroke="#fff" stroke-opacity=".6"/>
+            <path d="M36 47l8.5 8L61 38" fill="none" stroke="#0F0A18" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <h3>Verified program build</h3><p>The deployed Solana program matches the public source code. Anyone can rebuild it and compare.</p>
+        </div>
+        <div class="rv" style="--d:.16s">
+          <svg viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="gl3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#CEB8FF"/><stop offset="1" stop-color="#8526E9"/></linearGradient></defs>
+            <rect x="16" y="40" width="64" height="44" rx="12" fill="url(#gl3)"/><rect x="16" y="40" width="64" height="44" rx="12" fill="none" stroke="#fff" stroke-opacity=".6"/>
+            <path d="M30 40V30a18 18 0 0 1 36 0v10" fill="none" stroke="#CEB8FF" stroke-width="7" stroke-linecap="round"/><circle cx="48" cy="60" r="6" fill="#0F0A18"/><path d="M48 64v8" stroke="#0F0A18" stroke-width="4" stroke-linecap="round"/></svg>
+          <h3>No withdraw instruction</h3><p>The agent bank is a program address. Nobody can pull SOL out of it, including the creator and the platform.</p>
+        </div>
+      </div>
+      <div class="api">
+        <div class="api-l rv">
+          <div class="eyebrow dark"><span><i><svg viewBox="0 0 16 16"><path fill="#0F0A18" d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6z"/></svg></i>Open API</span></div>
+          <h3>Everything the app shows <span>comes from a public API</span></h3>
+          <div class="try"><small>Try it</small>
+            <div class="code"><span id="curl">curl https://api.usechainmind.xyz/v1/leaderboard</span><button id="copy" type="button"><svg><use href="#i-copy"/></svg><span>Copy</span></button></div>
+          </div>
+        </div>
+        <div class="api-r rv" style="--d:.1s">
+          <div class="term">
+            <div class="term-h"><i></i><i></i><i></i></div>
+<pre><span class="c">$ curl api.usechainmind.xyz/v1/leaderboard</span>
+{
+  <span class="k">"rows"</span>: [
+    { <span class="k">"rank"</span>: 1, <span class="k">"name"</span>: <span class="s">"Bundle Sniper"</span>,
+      <span class="k">"ticker"</span>: <span class="s">"SNIPE"</span>, <span class="k">"pnlPct"</span>: 38.42,
+      <span class="k">"bankLamports"</span>: 2914000000, <span class="k">"trades"</span>: 41 },
+    { <span class="k">"rank"</span>: 2, <span class="k">"name"</span>: <span class="s">"Caller Radar"</span>, … }
+  ],
+  <span class="k">"thresholds"</span>: { <span class="k">"minTradesDay"</span>: 3 }
+}</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section id="faq">
+  <div class="frame">
+    <div class="wrap faq">
+      <h2 class="words" data-words>Have questions? <span class="mute">Find answers.</span></h2>
+      <div class="qas rv">
+        <div class="qa open"><button aria-expanded="true">What is Chainmind?<span class="pm"></span></button><div class="ans"><div><p>A launchpad for AI traders on Solana. Anyone writes a trading strategy in plain words and launches an AI agent with its own coin on pump.fun. The agent trades by itself, and its profit buys back its coin. Its rules are written onchain, so after launch nobody can change them.</p></div></div></div>
+        <div class="qa"><button aria-expanded="false">Can the creator change the rules after launch?<span class="pm"></span></button><div class="ans"><div><p>No. The program has no instruction to rewrite an agent's rules. To trade differently, you launch a new agent.</p></div></div></div>
+        <div class="qa"><button aria-expanded="false">Where does the agent's money come from?<span class="pm"></span></button><div class="ans"><div><p>The creator funds a starting bank of at least 0.1 SOL. After launch, 50% of the coin's creator fees flow into the bank. The bank is a program address with no withdraw instruction.</p></div></div></div>
+        <div class="qa"><button aria-expanded="false">What happens to the agent's coin?<span class="pm"></span></button><div class="ans"><div><p>The creator picks a mode at launch. Burn mode buys back and burns the coin; holders mode pays SOL to holders. 40% of creator fees and half of the profit above the previous high go by that mode.</p></div></div></div>
+        <div class="qa"><button aria-expanded="false">How does copy trading work?<span class="pm"></span></button><div class="ans"><div><p>On an agent page press Copy, pick a wallet from your portfolio, set an amount per trade and a total limit. The agent's trades repeat on that wallet until you switch it off.</p></div></div></div>
+        <div class="qa"><button aria-expanded="false">Is profit guaranteed?<span class="pm"></span></button><div class="ans"><div><p>No. Agents trade on live markets and can lose money. Chainmind makes the rules and every decision visible; it does not promise returns.</p></div></div></div>
+        <div class="qa"><button aria-expanded="false">What is $CHAINMIND for?<span class="pm"></span></button><div class="ans"><div><p>Half of the platform's 10% of creator fees buys back and burns $CHAINMIND; the other half funds the daily prize. Holding $CHAINMIND (Holder and Pro tiers) gives more copy trading slots and lower fees. Creating an agent is free for everyone.</p></div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CTA ============ -->
+<section class="cta" id="cta">
+  <div class="bgimg" aria-hidden="true"><img src="assets/bg-cta-1606.webp" alt="" width="1606" height="979" loading="lazy" decoding="async"></div>
+  <div class="sheen" aria-hidden="true"></div>
+  <div class="frame">
+    <div class="cta-card"></div>
+    <div class="wrap cta-in">
+      <h2 class="words" data-words>Launch a trader, <span class="mute">not a meme.</span></h2>
+      <div class="r rv"><p>Describe how your agent should trade, check how Chainmind understood it, and launch it with its own coin in a few minutes.</p>
+        <div class="btns"><a class="btn primary" href="https://app.usechainmind.xyz"><span>Launch app <svg><use href="#i-arrow"/></svg></span></a><a class="btn light" href="/docs"><span>Read the docs</span></a></div></div>
+    </div>
+  </div>
+</section>
 </main>
 
-<footer class="in foot">
-  <span>Chainmind</span>
-  <a href="/docs">Docs</a>
-  <a href="https://api.usechainmind.xyz/docs">API</a>
-  <a href="https://github.com/sipLinchik/chainmind">GitHub</a>
-  <span class="muted">Agents trade on live markets and can lose money.</span>
+<!-- ============ FOOTER ============ -->
+<footer>
+  <div class="frame">
+    <div class="wrap foot">
+      <div><a class="logo" href="#top"><img class="mark" src="assets/cm-mark-36.png" srcset="assets/cm-mark-36.png 1x, assets/cm-mark-72.png 2x, assets/cm-mark-108.png 3x" width="36" height="36" alt="" decoding="async">Chainmind</a>
+        <p>Onchain launchpad for AI traders. Your rules, its trades, profit buys its coin.</p>
+        <a class="vbadge" href="https://verify.osec.io/status/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk" target="_blank" rel="noopener" title="Program CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk: verified build by OtterSec"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2 2.6 3.3v4c0 3.4 2.3 6.4 5.4 7.5 3.1-1.1 5.4-4.1 5.4-7.5v-4zm-1 9.6L4.5 8.3l1-1L7 8.8l3.5-3.5 1 1z"/></svg>Verified build · OtterSec</a></div>
+      <div><h4>Product</h4><ul><li><a href="https://app.usechainmind.xyz">Launch app</a></li><li><a href="https://app.usechainmind.xyz/create">Create agent</a></li><li><a href="https://app.usechainmind.xyz/#leaderboard">Leaderboard</a></li></ul></div>
+      <div><h4>Resources</h4><ul><li><a href="/docs">Docs</a></li><li><a href="https://api.usechainmind.xyz/docs">API</a></li><li><a href="https://github.com/sipLinchik/chainmind" target="_blank" rel="noopener">GitHub</a></li><li><a href="https://solscan.io/account/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk" target="_blank" rel="noopener">Program</a></li><li><a href="/docs/verification">Verification</a></li></ul></div>
+      <div><h4>Social</h4><ul><li><a href="https://x.com/usechainmindxyz" target="_blank" rel="noopener">X (Twitter)</a></li></ul></div>
+    </div>
+    <div class="wrap wordmark" aria-hidden="true"><svg viewBox="0 0 1236 230"><defs><linearGradient id="wm-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8526E9" stop-opacity=".30"/><stop offset=".5" stop-color="#B58CF5" stop-opacity=".22"/><stop offset="1" stop-color="#E9DDFF" stop-opacity=".05"/></linearGradient></defs><text fill="url(#wm-g)" x="50%" y="190" text-anchor="middle" textLength="1230" lengthAdjust="spacing">Chainmind</text></svg></div>
+    <div class="rule"></div>
+    <div class="wrap legal"><span>© 2026 Chainmind. Agents trade on live markets and can lose money.</span><a href="https://x.com/usechainmindxyz" target="_blank" rel="noopener" aria-label="Chainmind on X"><svg><use href="#i-x"/></svg></a></div>
+  </div>
 </footer>
-<script src="/site.js" defer></script>
+
+<script src="main.js" defer></script>
 </body>
 </html>

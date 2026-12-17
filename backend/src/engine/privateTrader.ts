@@ -95,6 +95,7 @@ export class RoutedTrader implements Trader {
   bank(a: AgentRow) { return this.pick(a).bank(a); }
   buy(a: AgentRow, mint: string, lamports: bigint, slippageBps: number, maxAmountIn: bigint) { return this.pick(a).buy(a, mint, lamports, slippageBps, maxAmountIn); }
   sell(a: AgentRow, mint: string, qty: bigint, slippageBps: number) { return this.pick(a).sell(a, mint, qty, slippageBps); }
+  async reconcileSell(a: AgentRow, mint: string, qty: bigint, openedAtMs: number) { const t = this.pick(a); return t.reconcileSell ? t.reconcileSell(a, mint, qty, openedAtMs) : null; }
   async value(a: AgentRow, mint: string, qty: bigint, slippageBps: number) {
     const t = this.pick(a);
     return t.value ? t.value(a, mint, qty, slippageBps) : quoteValue(mint, qty, slippageBps);

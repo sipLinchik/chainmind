@@ -230,6 +230,24 @@ test('stop loss: PnL sign and size match the sale (gap through the stop is repor
   assert.match(d.reason, /^Stop loss: -82\.0% \(rule -20%\)\. PnL -0\.0820 SOL$/);
 });
 
+// Regression (mainnet 2026-12-17, BNI): the sale landed on-chain, the API restarted before booking it, and the
+// agent retried the sale every tick (pump NotEnoughTokensToSell) with the position stuck open.
+test('a sale that already landed but was not booked closes the position with that tx', async () => {
+  const { db, a, trader, deps } = await openOne(tp50());
+  trader.quote = 18n * SOL / 1000n;
+  const t = trader as QuoteTrader & { reconcileSell?: Trader['reconcileSell'] };
+  t.sell = async () => { throw new Error('custom program error: 0x1787 NotEnoughTokensToSell'); };
+  t.reconcileSell = async () => null;
+  await tickAgent(getAgent(db, a.id)!, deps);
+  assert.equal((db.prepare('SELECT status FROM positions').get() as { status: string }).status, 'open', 'no landed sale: stays open');
+  assert.match(decisions(db, a.id).at(-1)!.reason, /^Sell failed/);
+  t.reconcileSell = async (_a, _m, qty) => ({ qty, lamports: 17n * SOL / 1000n, tx: 'LANDEDSIG', route: 'reconciled' });
+  await tickAgent(getAgent(db, a.id)!, deps);
+  const p = db.prepare('SELECT status, close_tx, exit_lamports FROM positions').get() as { status: string; close_tx: string; exit_lamports: number };
+  assert.deepEqual([p.status, p.close_tx, p.exit_lamports], ['closed', 'LANDEDSIG', Number(17n * SOL / 1000n)]);
+  assert.equal(decisions(db, a.id).at(-1)!.action, 'sell');
+});
+
 test('no route: the position is never sold for 0 at once; written off only after repeated checks', async () => {
   const { db, a, trader, deps } = await openOne(tp50());
   trader.quote = null;
@@ -279,4 +297,32 @@ test('agent trade gas refund: base fee + priority, capped by the program constan
   assert.equal(tradeGasLamports(600_000, 20_000), 17_000n);
   assert.equal(tradeGasLamports(600_000, 100_000), MAX_GAS_PER_TX);
   assert.equal(MAX_GAS_PER_TX, 20_000n);
+});
+
+test('young coins are looked at again: age/holders rules can pass minutes later (one log line, then a buy)', async () => {
+  const db = openDb(':memory:');
+  let t = Date.now();
+  const a = mkAgent(db, mkRules({ filters: [{ metric: 'token_age_min', op: 'gte', value: 5 }, { metric: 'token_age_min', op: 'lte', value: 60 }, { metric: 'holders', op: 'gte', value: 40 }] }));
+  const market = new FakeMarket(); const trader = new FakeTrader(); trader.bankL = SOL;
+  const deps: RunnerDeps = { db, market, trader, llm: noLlm, minBank: 1n, now: () => t };
+  market.cands = [{ mint: 'Y1', source: 'pumpfun_new' }, { mint: 'DEAD', source: 'pumpfun_new' }];
+  market.snaps.set('Y1', snap('Y1', { token_age_min: 0.5, holders: 3 }));
+  market.snaps.set('DEAD', snap('DEAD', { token_age_min: 0.5, holders: 3 }));
+  await tickAgent(a, deps);
+  let d = decisions(db, a.id);
+  assert.equal(d.filter(x => x.mint === 'Y1').length, 1);
+  assert.match(d.find(x => x.mint === 'Y1')!.reason, /will look again/);
+  market.cands = [];   // the coin left the "recent" feed
+  t += 5 * 60_000;     // 5 min later: old enough, but only 20 holders (still under 40, half way)
+  market.snaps.set('Y1', snap('Y1', { token_age_min: 5.5, holders: 20 }));
+  market.snaps.set('DEAD', snap('DEAD', { token_age_min: 5.5, holders: 2 }));   // under a quarter: dropped
+  await tickAgent(getAgent(db, a.id)!, deps);
+  assert.equal(trader.buys.length, 0);
+  t += 2 * 60_000;
+  market.snaps.set('Y1', snap('Y1', { token_age_min: 7.5, holders: 55 }));
+  await tickAgent(getAgent(db, a.id)!, deps);
+  assert.deepEqual(trader.buys.map(b => b.mint), ['Y1']);
+  d = decisions(db, a.id);
+  assert.equal(d.filter(x => x.mint === 'Y1' && x.action === 'skip').length, 1, 'no log spam while waiting');
+  assert.equal(d.filter(x => x.mint === 'DEAD').length, 1, 'dropped coin is not logged again');
 });

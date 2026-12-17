@@ -17,6 +17,8 @@ export interface Trader {
   bank(a: AgentRow): Promise<bigint>;
   buy(a: AgentRow, mint: string, lamports: bigint, slippageBps: number, maxAmountIn: bigint): Promise<Fill>;
   sell(a: AgentRow, mint: string, qty: bigint, slippageBps: number): Promise<Fill>;
+  /** After a failed sale: the sale of this position that already landed on-chain but was not booked (live only). */
+  reconcileSell?(a: AgentRow, mint: string, qty: bigint, openedAtMs: number): Promise<Fill | null>;
   /**
    * What the position would sell for right now (executable sell quote, lamports). null = no route
    * (no liquidity). Throws on transient errors. Exits are decided on this value, so the logged PnL
@@ -139,11 +141,22 @@ export class ChainTrader implements Trader {
       ? await pumpBuy(id, m, lamports, slippageBps / 100, maxAmountIn)
       : await jupiterSwap(id, 'buy', m, await tokenProgramOf(m), lamports, slippageBps);
     // buys on the pump curve race snipers: higher priority; everything else minimal-ish
+    const before = await tokenBalance(id, m);
     const tx = await sendAgentTrade(id, built.ixs, { cuLimit: 600_000, alts: built.alts, cuPriceMicro: built.route === 'pump.fun' ? priorityFees.snipeMicro : priorityFees.tradeMicro });
-    const qty = await tokenBalance(id, m);
-    return { qty, lamports: built.amountIn, tx, route: built.route };
+    // a balance read right after the tx can hit a lagging RPC node (mainnet: "no tokens received" while the
+    // tokens were in the bank): take the amount from the tx itself, then fall back to polling the balance
+    const qty = await receivedInTx(tx, id, m) ?? await pollTokenGain(id, m, before);
+    // cost = SOL that actually left the bank in this tx (built.amountIn is only the program's spend cap:
+    // amount + slippage + rent reserve, about 2x the trade; using it made every position look -50% at once)
+    // the rent of the bank's token account created by the first buy of a coin is not part of the entry price
+    // (about 0.0007 SOL, 13% of a 0.005 SOL trade: it made every new position hit a 15% stop at once);
+    // it stays in that token account as a bank asset
+    const tp = await tokenProgramOf(m);
+    const spent = await bankSolDeltaInTx(tx, id, [cm.ata(cm.agentPdas(programId(), id).vault, m, tp).toBase58()]);
+    return { qty, lamports: spent != null && spent < 0n ? -spent : built.amountIn, tx, route: built.route };
   }
   value(_a: AgentRow, mint: string, qty: bigint, slippageBps: number) { return quoteValue(mint, qty, slippageBps); }
+  reconcileSell(a: AgentRow, mint: string, qty: bigint, openedAtMs: number) { return findLandedSell(a, mint, qty, openedAtMs); }
   async sell(a: AgentRow, mint: string, qty: bigint, slippageBps: number): Promise<Fill> {
     const id = new PublicKey(a.mint ?? a.id);
     const m = new PublicKey(mint);
@@ -152,6 +165,9 @@ export class ChainTrader implements Trader {
       ? await pumpSell(id, m, qty, slippageBps / 100)
       : await jupiterSwap(id, 'sell', m, await tokenProgramOf(m), qty, slippageBps);
     const tx = await sendAgentTrade(id, built.ixs, { cuLimit: 600_000, alts: built.alts, cuPriceMicro: priorityFees.tradeMicro });
+    // proceeds from the tx itself (a balance read right after it can be stale: 0 was booked for real sales)
+    const got = await bankSolDeltaInTx(tx, id);
+    if (got != null) return { qty, lamports: got > 0n ? got : 0n, tx, route: built.route };
     const after = await this.bank(a);
     return { qty, lamports: after > before ? after - before : 0n, tx, route: built.route };
   }
@@ -161,7 +177,78 @@ async function tokenProgramOf(mint: PublicKey): Promise<PublicKey> {
   const ai = await conn().getAccountInfo(mint);
   return ai?.owner.equals(cm.TOKEN_2022_PROGRAM) ? cm.TOKEN_2022_PROGRAM : cm.TOKEN_PROGRAM;
 }
-async function tokenBalance(agentId: PublicKey, mint: PublicKey): Promise<bigint> {
+/** Tokens of `mint` the agent bank gained in a confirmed tx (post - pre token balance of the bank), null if unknown. */
+export async function receivedInTx(sig: string, agentId: PublicKey, mint: PublicKey): Promise<bigint | null> {
+  const vault = cm.agentPdas(programId(), agentId).vault.toBase58();
+  for (let i = 0; i < 6; i++) {
+    const t = await conn().getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
+    if (t?.meta) {
+      const m = mint.toBase58();
+      const amt = (xs: typeof t.meta.postTokenBalances) => BigInt(xs?.find(b => b.mint === m && b.owner === vault)?.uiTokenAmount.amount ?? '0');
+      const got = amt(t.meta.postTokenBalances) - amt(t.meta.preTokenBalances);
+      return got > 0n ? got : null;
+    }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  return null;
+}
+/** SOL change of the agent bank (vault + its WSOL account) in a confirmed tx, null if the tx cannot be read. */
+export async function bankSolDeltaInTx(sig: string, agentId: PublicKey, alsoBank: string[] = []): Promise<bigint | null> {
+  const pdas = cm.agentPdas(programId(), agentId);
+  // alsoBank: bank-owned accounts whose lamports stay bank assets (e.g. the rent of a new token account)
+  const watch = [pdas.vault.toBase58(), cm.ata(pdas.vault, cm.WSOL_MINT).toBase58(), ...alsoBank];
+  for (let i = 0; i < 6; i++) {
+    const t = await conn().getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
+    if (t?.meta) {
+      const keys = t.transaction.message.getAccountKeys({ accountKeysFromLookups: t.meta.loadedAddresses }).staticAccountKeys
+        .concat(t.meta.loadedAddresses?.writable ?? [], t.meta.loadedAddresses?.readonly ?? []).map(k => k.toBase58());
+      let d = 0n;
+      for (const w of watch) { const k = keys.indexOf(w); if (k >= 0) d += BigInt(t.meta.postBalances[k] - t.meta.preBalances[k]); }
+      return d;
+    }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  return null;
+}
+async function pollTokenGain(agentId: PublicKey, mint: PublicKey, before: bigint): Promise<bigint> {
+  for (let i = 0; i < 6; i++) {
+    const now = await tokenBalance(agentId, mint);
+    if (now > before) return now - before;
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  return 0n;
+}
+/**
+ * A sale of this position that already landed on-chain but was never booked (the process was stopped or the
+ * confirmation timed out after the tx was sent). Mainnet 2026-12-17: the bank sold BNI, the API restarted before
+ * booking it, and the agent retried the sale every tick (pump NotEnoughTokensToSell). Looks at the recent txs of
+ * the bank's token account after the position opened: a successful tx where the bank's balance of the coin went
+ * from >= qty to below it. Returns the fill (proceeds from the tx) or null.
+ */
+export async function findLandedSell(a: AgentRow, mint: string, qty: bigint, openedAtMs: number): Promise<Fill | null> {
+  if (config.executionMode !== 'live') return null;
+  const id = new PublicKey(a.mint ?? a.id);
+  const m = new PublicKey(mint);
+  const pdas = cm.agentPdas(programId(), id);
+  const vault = pdas.vault.toBase58();
+  if ((await tokenBalance(id, m)) >= qty) return null; // the coins are still there: a real failure, not a lost booking
+  const ta = cm.ata(pdas.vault, m, await tokenProgramOf(m));
+  const sigs = await conn().getSignaturesForAddress(ta, { limit: 15 }, 'confirmed').catch(() => []);
+  for (const s of sigs) {
+    if (s.err || !s.blockTime || s.blockTime * 1000 < openedAtMs - 5_000) continue;
+    const t = await conn().getTransaction(s.signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
+    if (!t?.meta) continue;
+    const amt = (xs: typeof t.meta.postTokenBalances) => BigInt(xs?.find(b => b.mint === mint && b.owner === vault)?.uiTokenAmount.amount ?? '0');
+    const pre = amt(t.meta.preTokenBalances), post = amt(t.meta.postTokenBalances);
+    if (pre >= qty && post < pre && pre - post >= qty) {
+      const got = await bankSolDeltaInTx(s.signature, id);
+      return { qty, lamports: got != null && got > 0n ? got : 0n, tx: s.signature, route: 'reconciled: sale found on-chain' };
+    }
+  }
+  return null;
+}
+
+export async function tokenBalance(agentId: PublicKey, mint: PublicKey): Promise<bigint> {
   const pdas = cm.agentPdas(programId(), agentId);
   const tp = await tokenProgramOf(mint);
   try { return BigInt((await conn().getTokenAccountBalance(cm.ata(pdas.vault, mint, tp))).value.amount); } catch { return 0n; }

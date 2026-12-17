@@ -53,6 +53,7 @@ export async function registerHidden(app: FastifyInstance, d: HiddenDeps) {
     name: z.string().min(1).max(32), ticker: z.string().regex(/^[A-Za-z0-9]{1,10}$/),
     description: z.string().max(500).optional(), imageUrl: z.string().url().max(300).optional(),
     mode: z.enum(['burn', 'holders']),
+    expectRulesHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   }).strict();
   app.post('/v1/agents/:id/fork', { schema: { tags: ['forks'], summary: 'Fork the strategy of a live agent into a new agent draft (own coin, own edits). The author of the original gets a share of the fork creator fees forever (admin: forkRoyaltyBps); the link original -> fork is written onchain (parent field of the agent account).', security: sec, params: js(IdP), body: js(ForkBody) } },
     async (req, reply) => {

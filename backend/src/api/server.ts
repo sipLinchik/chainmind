@@ -39,6 +39,7 @@ const AgentCreateBody = z.object({
   mode: z.enum(['burn', 'holders', 'private']).describe('Coin mode, fixed at launch: burn = buyback & burn, holders = SOL payouts to holders, private = no coin'),
   creatorWallet: z.string().min(32).max(44).optional().describe('Ignored for signed-in users (the login wallet is the creator); required with the admin API token'),
   walletId: z.string().min(1).max(64).optional(),
+  expectRulesHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('rulesHash from /v1/strategy/compile the user approved: 409 if the strategy now reads differently'),
 }).strict();
 const LaunchBody = z.object({
   walletId: z.string().min(1).max(64).describe('Portfolio wallet that pays the starting bank'),

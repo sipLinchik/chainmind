@@ -169,12 +169,29 @@ export function normalize(draft: Draft, src: Record<Source, boolean>): { rules: 
   return { rules, unsupported, defaults };
 }
 
+// The AI reading of a text is not deterministic: the preview the user approved ("Check strategy") and the draft
+// created at launch must be the same rules. Results are kept per text for a while and reused.
+const COMPILE_TTL_MS = 6 * 3600_000;
+const caches = new WeakMap<LlmClient, Map<string, { at: number; result: CompileResult }>>();
+
 export async function compileStrategy(text: string, opts: { llm?: LlmClient; sources?: Record<Source, boolean> } = {}): Promise<CompileResult> {
   const src = opts.sources ?? availableSources();
+  const key = `${JSON.stringify(src)}|${text}`;
+  let compileCache = opts.llm ? caches.get(opts.llm) : undefined;
+  if (opts.llm && !compileCache) { compileCache = new Map(); caches.set(opts.llm, compileCache); }
+  compileCache ??= new Map();
+  const hit = compileCache.get(key);
+  if (hit && Date.now() - hit.at < COMPILE_TTL_MS) return hit.result;
   const fromLlm = opts.llm ? await llmDraft(opts.llm, text) : null;
   const draft = fromLlm ?? parseStrategy(text);
   const { rules, unsupported, defaults } = normalize(draft, src);
-  return finalize(fromLlm ? 'ai' : 'rules', text, rules, unsupported, defaults);
+  const result = finalize(fromLlm ? 'ai' : 'rules', text, rules, unsupported, defaults);
+  // only AI readings are cached (the rule parser is deterministic anyway); a fallback reading is not pinned
+  if (fromLlm) {
+    if (compileCache.size > 2000) for (const [k, v] of compileCache) if (Date.now() - v.at >= COMPILE_TTL_MS || compileCache.size > 1500) compileCache.delete(k);
+    compileCache.set(key, { at: Date.now(), result });
+  }
+  return result;
 }
 
 export function finalize(engine: 'ai' | 'rules', text: string, rules: Rules, unsupported: Unsupported[], defaults: string[]): CompileResult {

@@ -15,6 +15,17 @@
 # landing + user docs (static, released by app/site/deploy.sh); /v1 = same-origin API (docs pages, X link)
 usechainmind.xyz {
 	import common
+	# access log: pm catches the X OAuth2 code from /x-callback (bin/x-auth-watch.sh)
+	log {
+		output file /var/lib/caddy/landing.log {
+			roll_size 10MiB
+			roll_keep 3
+		}
+	}
+	handle /x-callback* {
+		header Content-Type "text/html; charset=utf-8"
+		respond "<!doctype html><title>Chainmind</title><p style='font-family:sans-serif'>X connected. You can close this tab.</p>" 200
+	}
 	handle /v1/* {
 		reverse_proxy 127.0.0.1:8787
 	}
@@ -63,9 +74,26 @@ app.usechainmind.xyz {
 	}
 }
 
-# preview: placeholder
+# preview: design previews from webdesigner (released by infra/preview-deploy.sh), noindex via common.
+# no-cache on everything: file names are not hashed, design edits must show up on reload (ETag revalidation).
 preview.usechainmind.xyz {
 	import common
-	root * /opt/chainmind/site
-	file_server
+	header Cache-Control "no-cache"
+	# dashboard mockup: separate release tree (infra/preview-dashboard-deploy.sh), landing releases do not touch it
+	redir /dashboard /dashboard/ 308
+	handle_path /dashboard/* {
+		root * /opt/chainmind/preview-dashboard/current
+		file_server
+	}
+	# docs mockup: separate release tree (infra/preview-docs-deploy.sh), SPA fallback for /docs/<slug>
+	redir /docs /docs/ 308
+	handle_path /docs/* {
+		root * /opt/chainmind/preview-docs/current
+		try_files {path} /index.html
+		file_server
+	}
+	handle {
+		root * /opt/chainmind/preview/current
+		file_server
+	}
 }

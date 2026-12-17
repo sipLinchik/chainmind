@@ -50,7 +50,7 @@ function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T>
  * fair paper value of the position (otherwise every paper position on a drained curve reads as 0).
  */
 export async function pumpCurveSellValue(mint: string, tokens: bigint, opts: { capByRealReserves?: boolean } = {}): Promise<bigint | null> {
-  _mainnetConn ??= new Connection(mainnetRpcUrl(), { commitment: 'confirmed', fetch: marketFetch as typeof fetch });
+  _mainnetConn ??= new Connection(mainnetRpcUrl(), { commitment: 'confirmed', fetch: marketFetch as typeof fetch, disableRetryOnRateLimit: true });
   const online = new OnlinePumpSdk(_mainnetConn);
   // curve state 3 s per mint (same as the quote cache: the exit decision and the sale see one number),
   // pump global + fee config 5 min (they change on protocol upgrades only)

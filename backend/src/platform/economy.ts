@@ -15,6 +15,7 @@ import { alertAdmin } from './usage.ts';
 import * as cm from '../chain/program.ts';
 import { conn, executor, hasExecutor, programId, sendIxs, decodeProgramError, priorityFees } from '../chain/conn.ts';
 import { sendAgentTrade } from '../engine/trader.ts';
+import { ownerTokenGainInTx } from '../chain/wallet.ts';
 import { distributeFees } from '../chain/launch.ts';
 import { pumpBuy, onPumpCurve, jupiterSwap } from '../chain/swaps.ts';
 import { config } from '../config.ts';
@@ -24,17 +25,30 @@ const ev = (db: DB, a: AgentRow, kind: string, lamports: bigint | number, extra:
 
 const MIN_REWARD_ACTION = 10_000_000n; // 0.01 SOL: below this the reward pool waits
 
+/** Lamports an account gained in a confirmed tx (post - pre), retried while the tx is not indexed yet. */
+export async function balanceDeltaInTx(sig: string, account: string): Promise<bigint> {
+  for (let i = 0; i < 8; i++) {
+    const tx = await conn().getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
+    if (tx?.meta) {
+      const keys = tx.transaction.message.getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses }).staticAccountKeys
+        .concat(tx.meta.loadedAddresses?.writable ?? [], tx.meta.loadedAddresses?.readonly ?? []);
+      const i2 = keys.findIndex(k => k.toBase58() === account);
+      return i2 < 0 ? 0n : BigInt(Math.max(0, tx.meta.postBalances[i2] - tx.meta.preBalances[i2]));
+    }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  return 0n;
+}
+
 export async function distributeAndBook(db: DB, a: AgentRow): Promise<string> {
   if (!a.mint) return 'no coin';
   const platform = treasuryAddress();
-  const c = conn();
-  const before = platform ? await c.getBalance(new PublicKey(platform)) : 0;
   let sig: string | null;
   try { sig = await distributeFees(new PublicKey(a.mint)); }
   catch (e) { return `skipped: ${decodeProgramError(e)}`; }
-  if (!sig) return 'no sharing config';
-  const after = platform ? await c.getBalance(new PublicKey(platform)) : 0;
-  const income = BigInt(Math.max(0, after - before));
+  if (!sig) return 'nothing new to distribute (below 0.0002 SOL) or no sharing config';
+  // the platform share is read from the distribution tx itself (a balance read right after the tx can be stale)
+  const income = platform ? await balanceDeltaInTx(sig, platform) : 0n;
   if (income > 0n) recordFeeIncome(db, a.id, income, sig);
   ev(db, a, 'fees_distributed', income, { tx: sig, note: 'creator fees split by the fixed shares (amount = platform share)' });
   return `distributed: ${sig}`;
@@ -91,8 +105,19 @@ export async function rewardByMode(db: DB, a: AgentRow): Promise<string> {
   const c = conn();
   const rent0 = await c.getMinimumBalanceForRentExemption(0);
   const pool = BigInt(Math.max(0, (await c.getBalance(pdas.reward)) - rent0));
-  if (pool < MIN_REWARD_ACTION) return `reward pool ${Number(pool) / 1e9} SOL: waiting`;
   const ex = executor();
+  if (a.mode === 'burn') {
+    // catch-up: bought-back coins still in the pool (e.g. the burn step failed last time) are burned first
+    const left = await c.getTokenAccountBalance(cm.ata(pdas.reward, id, cm.TOKEN_2022_PROGRAM)).then(r => BigInt(r.value.amount)).catch(() => 0n);
+    if (left > 0n) {
+      try {
+        const burnTx = await sendIxs([cm.ixBurn(pid, id, id)], [ex], { cuLimit: 40_000 });
+        ev(db, a, 'burn', 0, { tokens: left.toString(), tx: burnTx, note: 'bought-back coins left in the pool burned' });
+        if (pool < MIN_REWARD_ACTION) return `burned ${left} bought-back coins left in the pool: ${burnTx}`;
+      } catch (e) { return `burn of leftover coins failed: ${decodeProgramError(e)}`; }
+    }
+  }
+  if (pool < MIN_REWARD_ACTION) return `reward pool ${Number(pool) / 1e9} SOL: waiting`;
 
   if (a.mode === 'burn') {
     // keep a little for the pool's token accounts rent; the program checks the spend cap
@@ -103,8 +128,9 @@ export async function rewardByMode(db: DB, a: AgentRow): Promise<string> {
         : await jupiterSwap(id, 'buy', m, cm.TOKEN_2022_PROGRAM, spend, 1000, 'reward');
       // the buyback is a trade of this agent: its network fee is refunded from the agent bank (PayGas)
       const buyTx = await sendAgentTrade(id, built.ixs, { cuLimit: 600_000, alts: built.alts, cuPriceMicro: priorityFees.defaultMicro });
-      const ta = cm.ata(pdas.reward, m, cm.TOKEN_2022_PROGRAM);
-      const tokens = BigInt((await c.getTokenAccountBalance(ta)).value.amount);
+      // amount from the buy tx (the new token account may not be visible to the next RPC read yet:
+      // the burn was skipped on mainnet and the coins stayed in the pool); the burn itself burns the whole balance
+      const tokens = await ownerTokenGainInTx(buyTx, pdas.reward.toBase58(), m.toBase58());
       const burnTx = await sendIxs([cm.ixBurn(pid, id, m)], [ex], { cuLimit: 40_000 });
       ev(db, a, 'buyback', spend, { tokens: tokens.toString(), tx: buyTx, note: 'reward pool bought back the agent coin' });
       ev(db, a, 'burn', 0, { tokens: tokens.toString(), tx: burnTx, note: 'bought-back coins burned' });

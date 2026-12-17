@@ -100,6 +100,8 @@ export const SettingsSchema = z.object({
   }).strict(),
   /** rough cost per call for the API spend estimate in the admin monitor */
   apiCostUsd: z.record(z.string(), z.number().min(0)),
+  /** Helius credits: hard daily budget (0 = Helius off; RPC then runs on free endpoints only) and the alert threshold */
+  helius: z.object({ dailyCredits: z.number().int().min(0).max(10_000_000), alertPct: z.number().int().min(10).max(99) }).strict(),
 }).strict().superRefine((s, ctx) => {
   if (s.fees.bankBps + s.fees.rewardBps + s.fees.platformBps !== 10_000) ctx.addIssue({ code: 'custom', path: ['fees'], message: 'bank + reward + platform must be 100%' });
   if (s.platformSplit.platformTokenBurnBps + s.platformSplit.dailyPrizeBps !== 10_000) ctx.addIssue({ code: 'custom', path: ['platformSplit'], message: 'burn + prize must be 100%' });
@@ -138,6 +140,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alerts: { lowBalanceLamports: 5_000_000, executorMinLamports: 100_000_000, spendMinLamports: 150_000_000, loopStaleSeconds: 180 },
   // twitterapi.io bills $0.15 / 1000 tweets, $0.18 / 1000 profiles (min $0.00015 per request); RugCheck is free
   apiCostUsd: { helius: 0.0001, jupiter: 0, rugcheck: 0, twitter: 0.00015 },
+  // the key is shared with another product: Chainmind gets 20k credits a day (~0.6M a month), admin > Settings > helius
+  helius: { dailyCredits: 20_000, alertPct: 80 },
 };
 
 let cache: { db: DB; s: Settings } | null = null;

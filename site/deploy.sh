@@ -11,5 +11,5 @@ if [ "${1:-}" = "rollback" ]; then
   exit 0
 fi
 TS=$(date -u +%Y%m%dT%H%M%SZ)
-tar --exclude=deploy.sh -czf - . | $SSH "mkdir -p /opt/chainmind/landing/releases/$TS && tar -xzf - -C /opt/chainmind/landing/releases/$TS && chmod -R a+rX /opt/chainmind/landing/releases/$TS"
+tar --exclude=deploy.sh --exclude=smoke.sh -czf - . | $SSH "mkdir -p /opt/chainmind/landing/releases/$TS && tar -xzf - -C /opt/chainmind/landing/releases/$TS && chmod -R a+rX /opt/chainmind/landing/releases/$TS"
 $SSH "set -e; cd /opt/chainmind/landing; [ -f CURRENT ] && cp CURRENT PREVIOUS || true; echo $TS > CURRENT; ln -sfn releases/$TS current.new && mv -T current.new current; chown -R deploy:deploy /opt/chainmind/landing; echo deployed landing $TS"

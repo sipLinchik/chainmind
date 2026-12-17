@@ -8,7 +8,7 @@ import {
 } from '@solana/spl-token';
 import BN from 'bn.js';
 import * as pump from '@pump-fun/pump-sdk';
-import { conn, sendIxs } from './conn.ts';
+import { conn, sendIxs, confirmSig } from './conn.ts';
 import * as jup from '../data/jupiter.ts';
 import { config } from '../config.ts';
 import { trackApi } from '../platform/usage.ts';
@@ -181,7 +181,21 @@ async function jupiterSwap(kp: Keypair, inputMint: string, outputMint: string, a
   const c = conn();
   const sig = await c.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
   const bh = await c.getLatestBlockhash('confirmed');
-  const res = await c.confirmTransaction({ signature: sig, blockhash: tx.message.recentBlockhash, lastValidBlockHeight: bh.lastValidBlockHeight }, 'confirmed');
-  if (res.value.err) throw new Error(`swap ${sig} failed`);
+  await confirmSig(c, sig, bh.lastValidBlockHeight).catch((e: unknown) => { throw new Error(/failed/.test(String(e)) ? `swap ${sig} failed` : String((e as Error).message)); });
   return { tx: sig, route: 'jupiter:' + q.routePlan.map(x => x.swapInfo.label).join('>'), inAmount: amount, expectedOut: BigInt(q.outAmount) };
+}
+
+/** Tokens of `mint` an owner gained in a confirmed tx (0 if unknown). Reads the tx itself: a balance read
+ *  right after a tx can hit a lagging RPC node (seen on mainnet: new token accounts "not found"). */
+export async function ownerTokenGainInTx(sig: string, owner: string, mint: string): Promise<bigint> {
+  for (let i = 0; i < 6; i++) {
+    const t = await conn().getTransaction(sig, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }).catch(() => null);
+    if (t?.meta) {
+      const amt = (xs: typeof t.meta.postTokenBalances) => BigInt(xs?.find(b => b.mint === mint && b.owner === owner)?.uiTokenAmount.amount ?? '0');
+      const g = amt(t.meta.postTokenBalances) - amt(t.meta.preTokenBalances);
+      return g > 0n ? g : 0n;
+    }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  return 0n;
 }

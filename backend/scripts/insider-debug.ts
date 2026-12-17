@@ -5,7 +5,7 @@ const mint = process.argv[2];
 const sigs = await helius.rpc<{ signature: string; slot: number; err: unknown }[]>('getSignaturesForAddress', [mint, { limit: 1000 }]);
 const s0 = Math.min(...sigs.map(s => s.slot));
 const early = sigs.filter(s => !s.err && s.slot <= s0 + 10).map(s => s.signature).slice(0, 100);
-const txs = await helius.parseTxs(early) ?? [];
+const txs = await helius.parseTxs(early, curveOf(mint)) ?? [];
 const curve = curveOf(mint);
 const buyers = new Map<string, number>();
 for (const t of txs) for (const tt of t.tokenTransfers ?? []) if (tt.mint === mint && tt.fromUserAccount === curve && tt.toUserAccount) buyers.set(tt.toUserAccount, (buyers.get(tt.toUserAccount) ?? 0) + (tt.tokenAmount ?? 0));

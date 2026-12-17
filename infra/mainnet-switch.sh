@@ -27,8 +27,8 @@ PROGRAM_KEY=${PROGRAM_KEY:-$SECRETS/program-keypair.json}
 PROGRAM_ID=${PROGRAM_ID:-CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk}
 EXECUTOR=${EXECUTOR:-4fZaXoU8QjDYaGqFkC5Jur42rRAzRQLUu9uCq3WKphAD}
 TREASURY=${TREASURY:-AegrgZt4KmUsdj3pNbKT2DtB6pqCJhzBBwEPNjjUSpsa}
-FUND_EXECUTOR=${FUND_EXECUTOR:-1.5}        # SOL moved spend -> executor at init (see capacity in the runbook)
-FUND_TREASURY=${FUND_TREASURY:-0.03}       # fees for buybacks / prize payouts (alert below 0.005)
+FUND_EXECUTOR=${FUND_EXECUTOR:-0.5}        # SOL moved spend -> executor at init (see capacity in the runbook)
+FUND_TREASURY=${FUND_TREASURY:-0.01}       # fees for buybacks / prize payouts (alert below 0.005)
 MAX_DEPLOY_SOL=${MAX_DEPLOY_SOL:-1.2}
 SO=${SO:-$HOME/.cache/chainmind/verified/chainmind.so}
 if [ "$TARGET" = stage ]; then ENVF=/opt/chainmind-stage/stage.env; PORT=8788; COMPOSE="cd /opt/chainmind-stage && TAG=\$(cat CURRENT) docker compose -f compose.yml"; DBFILE=chainmind.db

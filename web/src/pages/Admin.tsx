@@ -60,16 +60,29 @@ const unit = (k: string) => (k.endsWith('Bps') ? '%' : k.endsWith('Lamports') ? 
 const LABELS: Record<string, string> = {
   fees: 'Creator fees split for new agents', profitShareBps: 'Share of profit above the high-water mark (by coin mode)', platformSplit: 'Platform share split',
   periods: 'Periods', holders: 'Holders mode (dust filter)', leaderboard: 'Leaderboard thresholds', agents: 'Agents', hiddenFeatures: 'Hidden updates',
-  forkRoyaltyBps: 'Fork & royalties: share of the fork creator fees to the original author (taken from the bank share)', privateAgentFeeBps: 'Private agents: fee on each trade (platform token buyback)', xLaunch: 'Launch from X', ai: 'AI', copytrade: 'Copy trading', alerts: 'Alerts', apiCostUsd: 'API cost per call (USD, for the spend estimate)',
+  forkRoyaltyBps: 'Fork & royalties: share of the fork creator fees to the original author (taken from the bank share)', privateAgentFeeBps: 'Private agents: fee on each trade (platform token buyback)', xLaunch: 'Launch from X', ai: 'AI (provider, models, limits)', network: 'Network priority fees (micro-lamports per compute unit)', x: 'X data (twitterapi.io)', copytrade: 'Copy trading', alerts: 'Alerts', apiCostUsd: 'API cost per call (USD, for the spend estimate)',
 };
 
 function Field({ k, v, onChange }: { k: string; v: any; onChange: (v: any) => void }) {
   if (k === 'launchFromX' || k === 'forkRoyalties' || k === 'privateAgents') {
     return <label>{k}<select value={v} onChange={e => onChange(e.target.value)}><option value="off">off</option><option value="admin">visible to admin only</option><option value="on">on</option></select></label>;
   }
+  if (k === 'provider') {
+    return <label>AI provider<select value={v} onChange={e => onChange(e.target.value)}><option value="env">server default (AI_PROVIDER)</option><option value="proxy">proxy (OpenAI-compatible)</option><option value="anthropic">Anthropic</option></select></label>;
+  }
+  if (v && typeof v === 'object') return <JsonField k={k} v={v} onChange={onChange} />;
   if (typeof v === 'boolean') return <label>{k}<select value={String(v)} onChange={e => onChange(e.target.value === 'true')}><option value="true">yes</option><option value="false">no</option></select></label>;
   if (typeof v === 'number') return <label>{k} {unit(k) && <span className="muted">({unit(k)})</span>}<input type="number" step="any" value={toView(k, v)} onChange={e => onChange(fromView(k, e.target.value))} /></label>;
   return <label>{k}<input value={v} onChange={e => onChange(e.target.value)} /></label>;
+}
+
+function JsonField({ k, v, onChange }: { k: string; v: any; onChange: (v: any) => void }) {
+  const [txt, setTxt] = useState(JSON.stringify(v, null, 1));
+  const [bad, setBad] = useState(false);
+  return <label className="wide">{k} <span className="muted">(JSON{k === 'knownWallets' ? ': {"handle": ["wallet", ...]}' : ''})</span>
+    <textarea className={`mono${bad ? ' bad' : ''}`} rows={3} value={txt} onChange={e => setTxt(e.target.value)}
+      onBlur={() => { try { onChange(JSON.parse(txt || '{}')); setBad(false); } catch { setBad(true); } }} />
+    {bad && <span className="err small">not valid JSON, not applied</span>}</label>;
 }
 
 function SettingsTab() {
@@ -173,6 +186,20 @@ function UsersTab() {
   );
 }
 
+function AiStatus({ ai, onChecked }: { ai: any; onChecked: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const label: Record<string, string> = { ok: 'working', no_credits: 'no credits on the account', auth_error: 'key rejected', down: 'not responding', no_key: 'no key', disabled: 'switched off' };
+  return (
+    <div className={`small ${ai.up ? '' : 'warnrow'}`}>
+      <div><b>AI: {ai.provider}</b> · {label[ai.state] ?? ai.state} · parse {ai.models?.parse} · checks {ai.models?.sensor}
+        <button className="ghost" style={{ marginLeft: 8 }} disabled={busy} onClick={async () => { setBusy(true); try { await A('/v1/admin/ai/probe', {}); } finally { setBusy(false); onChecked(); } }}>{busy ? 'Checking…' : 'Check now'}</button></div>
+      <div className="muted">Calls since restart {ai.calls} · ${Number(ai.costUsd ?? 0).toFixed(4)} · this hour {ai.limits?.callsThisHour}/{ai.limits?.maxCallsPerHour} · today ${ai.limits?.spentTodayUsd} of ${ai.limits?.dailyBudgetUsd || '∞'}
+        {!ai.up && <> · strategies use the built-in parser, AI checks veto until it is back{ai.nextProbeAt ? `, next check ${new Date(ai.nextProbeAt).toLocaleTimeString()}` : ''}</>}</div>
+      {ai.lastError && <div className="muted">Last error: {ai.lastError}</div>}
+    </div>
+  );
+}
+
 function MonitorTab() {
   const d = usePoll(() => A('/v1/admin/monitor'), 30_000);
   const [t, setT] = useState<any>(null);
@@ -186,7 +213,8 @@ function MonitorTab() {
         <div className="muted small">Cluster {m.cluster}, execution {m.execution}. Low-balance alert below the threshold in Settings.</div>
       </Card>
       <Card title={`API and AI spend (7 days, est. $${m.spend7dUsd.toFixed(2)})`}>
-        <div className="muted small">AI calls since restart: {m.ai.calls} · ${m.ai.costUsd.toFixed(4)} · limit {m.ai.limitPerHour}/hour</div>
+        <AiStatus ai={m.ai} onChecked={d.reload} />
+        {m.x && <div className="muted small">X (twitterapi.io): {m.x.configured ? `${m.x.trackedHandles} tracked callers · ${m.x.requests} requests since restart · $${m.x.costUsd} · profile cache hits ${m.x.profileHits}/${m.x.profileHits + m.x.profileMisses}` : 'not configured'}</div>}
         {m.usage.length ? <table className="tbl small"><thead><tr><th>Day</th><th>Provider</th><th>Calls</th><th>Errors</th><th>Est. $</th></tr></thead>
           <tbody>{m.usage.map((u: any, i: number) => <tr key={i}><td>{u.day}</td><td>{u.provider}</td><td>{u.calls}</td><td>{u.errors}</td><td>{u.estUsd.toFixed(4)}</td></tr>)}</tbody></table> : <Empty>No usage yet.</Empty>}
       </Card>

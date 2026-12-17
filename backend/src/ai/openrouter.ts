@@ -6,7 +6,7 @@ export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: s
 export interface LlmClient {
   available(): boolean;
   /** Returns raw text of the first choice. Must be parsed/validated by the caller. */
-  complete(model: string, messages: ChatMessage[], opts?: { json?: boolean; maxTokens?: number }): Promise<string>;
+  complete(model: string, messages: ChatMessage[], opts?: { json?: boolean; maxTokens?: number; timeoutMs?: number }): Promise<string>;
 }
 
 import { trackApi } from '../platform/usage.ts';

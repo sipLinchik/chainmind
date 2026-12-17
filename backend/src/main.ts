@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { config } from './config.ts';
 import { openDb } from './db.ts';
 import { buildServer } from './api/server.ts';
-import { openRouter } from './ai/openrouter.ts';
+import { ai, wireAiAlerts } from './ai/index.ts';
 import { liveMarket } from './data/market.ts';
 import { makeTrader } from './engine/trader.ts';
 import { RoutedTrader, privateTrader } from './engine/privateTrader.ts';
@@ -11,21 +11,31 @@ import { XLauncher } from './platform/xlaunch.ts';
 import { AgentScheduler } from './engine/runner.ts';
 import { housekeepAll } from './engine/housekeeping.ts';
 import { Copier } from './platform/copytrade.ts';
-import { PlatformJobs } from './platform/monitor.ts';
+import { PlatformJobs, applyAiSettings } from './platform/monitor.ts';
 import { setUsageDb, flushUsage } from './platform/usage.ts';
+import { initTwitter } from './data/twitter.ts';
+import { classifyAddrs, fundedByInfo } from './data/helius.ts';
+import { getSettings } from './platform/settings.ts';
 
 const db = openDb(config.dbPath);
 const publicBaseUrl = process.env.PUBLIC_BASE_URL ?? `http://${config.host}:${config.port}`;
 const uploadsDir = process.env.UPLOADS_DIR ?? join(dirname(config.dbPath), 'uploads');
-const app = await buildServer({ db, llm: openRouter, publicBaseUrl, uploadsDir });
+const app = await buildServer({ db, llm: ai, publicBaseUrl, uploadsDir });
 await app.listen({ port: config.port, host: config.host });
 console.log(`chainmind api on ${config.host}:${config.port} cluster=${config.cluster} execution=${config.executionMode}`);
 
 setUsageDb(db);
+initTwitter({
+  db, classify: a => classifyAddrs(a), fundedBy: w => fundedByInfo(w),
+  knownWallets: () => getSettings(db).x.knownWallets, pollSeconds: () => getSettings(db).x.pollSeconds,
+});
+wireAiAlerts(db);
+applyAiSettings(getSettings(db));
+void ai.probe(); // real AI state (credits) visible in the admin right after start
 if (process.env.RUN_AGENTS !== '0') {
   const copier = new Copier(db);
-  const scheduler = new AgentScheduler({ db, market: liveMarket, trader: new RoutedTrader(makeTrader(db), privateTrader(db)), llm: openRouter, onTrade: copier.onTrade });
-  const xLoop = new XLauncher(db, openRouter, publicBaseUrl);
+  const scheduler = new AgentScheduler({ db, market: liveMarket, trader: new RoutedTrader(makeTrader(db), privateTrader(db)), llm: ai, onTrade: copier.onTrade });
+  const xLoop = new XLauncher(db, ai, publicBaseUrl);
   xLoop.start();
   scheduler.start();
   const jobs = new PlatformJobs(db);

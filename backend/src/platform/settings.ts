@@ -63,8 +63,30 @@ export const SettingsSchema = z.object({
     replyWithLink: z.boolean(),
     maxDraftsPerAuthorPerDay: z.number().int().min(0).max(100),
   }).strict(),
-  ai: z.object({ maxCallsPerHour: z.number().int().min(0).max(100_000) }).strict(),
+  ai: z.object({
+    maxCallsPerHour: z.number().int().min(0).max(100_000),
+    /** off = strategies are parsed by the deterministic parser and AI checks answer "unavailable" */
+    enabled: z.boolean(),
+    /** hard stop for AI spend per UTC day (0 = no limit) */
+    dailyBudgetUsd: z.number().min(0).max(10_000),
+    /** env = AI_PROVIDER from the server env (proxy by default); proxy = owner's OpenAI-compatible endpoint; anthropic = direct */
+    provider: z.enum(['env', 'proxy', 'anthropic']),
+    /** model overrides; empty = provider default (proxy: gpt-6.2-sol / deepseek-v4.1-flash-1214, anthropic: sonnet-5-5 / haiku-5-5) */
+    parseModel: z.string().regex(/^[A-Za-z0-9._:/-]{0,80}$/),
+    sensorModel: z.string().regex(/^[A-Za-z0-9._:/-]{0,80}$/),
+  }).strict(),
   copytrade: z.object({ slippageBps: bps }).strict(),
+  /** Network priority fees, micro-lamports per compute unit: housekeeping/payouts/launches, trades, pump-curve buys */
+  network: z.object({
+    priorityMicroDefault: z.number().int().min(0).max(5_000_000),
+    priorityMicroTrade: z.number().int().min(0).max(5_000_000),
+    priorityMicroSnipe: z.number().int().min(0).max(5_000_000),
+  }).strict(),
+  /** X data (twitterapi.io): one shared poll of all tracked callers; curated KOL wallets (handle -> wallets) */
+  x: z.object({
+    pollSeconds: z.number().int().min(15).max(3600),
+    knownWallets: z.record(z.string().regex(/^[a-z0-9_]{1,15}$/), z.array(z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)).max(10)),
+  }).strict(),
   alerts: z.object({
     /** treasury and other service wallets */
     lowBalanceLamports: z.number().int().min(0),
@@ -106,11 +128,14 @@ export const DEFAULT_SETTINGS: Settings = {
   forkRoyaltyBps: 1000,
   privateAgentFeeBps: 50,
   xLaunch: { projectHandle: 'chainmind', replyWithLink: true, maxDraftsPerAuthorPerDay: 3 },
-  ai: { maxCallsPerHour: 600 },
+  ai: { maxCallsPerHour: 600, enabled: true, dailyBudgetUsd: 5, provider: 'env', parseModel: '', sensorModel: '' },
   copytrade: { slippageBps: 1000 },
-  // gas thresholds from the capacity estimate in docs/MAINNET-SWITCH.md (about 1 day of 30 agents)
-  alerts: { lowBalanceLamports: 5_000_000, executorMinLamports: 300_000_000, spendMinLamports: 500_000_000, loopStaleSeconds: 180 },
-  apiCostUsd: { helius: 0.0001, jupiter: 0, solana_tracker: 0.0005, twitter: 0.00015 },
+  network: { priorityMicroDefault: 1_000, priorityMicroTrade: 5_000, priorityMicroSnipe: 20_000 },
+  x: { pollSeconds: 90, knownWallets: {} },
+  // gas thresholds for the 1 SOL start (docs/MAINNET-SWITCH.md): executor 0.1 = ~1 day of 30 calm agents
+  alerts: { lowBalanceLamports: 5_000_000, executorMinLamports: 100_000_000, spendMinLamports: 150_000_000, loopStaleSeconds: 180 },
+  // twitterapi.io bills $0.15 / 1000 tweets, $0.18 / 1000 profiles (min $0.00015 per request); RugCheck is free
+  apiCostUsd: { helius: 0.0001, jupiter: 0, rugcheck: 0, twitter: 0.00015 },
 };
 
 let cache: { db: DB; s: Settings } | null = null;

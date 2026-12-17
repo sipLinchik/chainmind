@@ -62,11 +62,16 @@ export function decodeProgramError(e: unknown): string {
   return ERRORS[code] ? `${ERRORS[code]} (${code}) [program not identified]` : `custom error ${code}`;
 }
 
+/** Priority fees (micro-lamports per CU), admin > Settings > network. Minimal where speed does not matter;
+ * pump-curve buys (sniping) pay more. Owner decision 2026-12-16: cut costs. */
+export const priorityFees = { defaultMicro: 1_000, tradeMicro: 5_000, snipeMicro: 20_000 };
+export function setPriorityFees(p: Partial<typeof priorityFees>) { Object.assign(priorityFees, p); }
+
 export async function sendIxs(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[] } = {}): Promise<string> {
   const c = conn();
   const pre = [
     ComputeBudgetProgram.setComputeUnitLimit({ units: opts.cuLimit ?? 400_000 }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: opts.cuPriceMicro ?? 20_000 }),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: opts.cuPriceMicro ?? priorityFees.defaultMicro }),
   ];
   const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash('confirmed');
   const msg = new TransactionMessage({ payerKey: signers[0].publicKey, recentBlockhash: blockhash, instructions: [...pre, ...ixs] }).compileToV0Message(opts.alts ?? []);

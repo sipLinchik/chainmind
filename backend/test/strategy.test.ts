@@ -47,12 +47,14 @@ test('ТЗ example 2/3: X calls, caller account older than a year, linked wallet
 
 test('missing data is shown before launch with the replacement', async () => {
   const c = await compileStrategy('Snipe new pump.fun coins, bundle under 20%, insiders below 10%, liquidity above $5k', { sources: NOW });
-  // bundle -> early buyers (Helius) ; insiders -> dropped ; liquidity kept
-  assert.deepEqual(f(c.rules, 'early_buyers_pct'), { metric: 'early_buyers_pct', op: 'lt', value: 20 });
-  assert.equal(f(c.rules, 'insider_pct'), undefined);
+  // no Solana Tracker: bundle / insiders come from our own launch analysis (Helius) + RugCheck
+  assert.deepEqual(f(c.rules, 'bundle_pct'), { metric: 'bundle_pct', op: 'lt', value: 20 });
+  assert.deepEqual(f(c.rules, 'insider_pct'), { metric: 'insider_pct', op: 'lt', value: 10 });
   assert.equal(f(c.rules, 'liquidity_usd')?.value, 5000);
-  assert.ok(c.unsupported.some(u => /bundled supply/i.test(u.text) && /Replaced with: supply bought in the launch block/i.test(u.replacement)));
-  assert.ok(c.unsupported.some(u => /insiders/i.test(u.text) && u.replacement === 'Ignored.'));
+  // without Helius either: insiders dropped, bundle has nothing to fall back to
+  const bare = await compileStrategy('Snipe new pump.fun coins, bundle under 20%, insiders below 10%, liquidity above $5k', { sources: { ...NOW, helius: false } });
+  assert.equal(f(bare.rules, 'insider_pct'), undefined);
+  assert.ok(bare.unsupported.some(u => /insiders/i.test(u.text) && u.replacement === 'Ignored.'));
   // X universe without X data
   const x = await compileStrategy('buy what @ansem calls, account older than 1 year', { sources: NOW });
   assert.equal(x.rules.universe, 'pumpfun_new');
@@ -115,7 +117,7 @@ test('prompt injection via the LLM: extra keys / addresses / garbage are rejecte
   const llm: LlmClient = { available: () => true, complete: async (_m, msgs) => { assert.match(msgs[1].content, /^<strategy>/); return JSON.stringify(good); } };
   const c = await compileStrategy('whatever', { llm, sources: { ...NOW, ai: true } });
   assert.equal(c.engine, 'ai');
-  assert.equal(f(c.rules, 'early_buyers_pct')?.value, 15);
+  assert.equal(f(c.rules, 'bundle_pct')?.value, 15);
   assert.equal(c.rules.sensors[0].id, 'not_impersonation');
 });
 

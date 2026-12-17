@@ -58,7 +58,7 @@ export async function tokenBalanceOf(owner: string, mint: string): Promise<bigin
 }
 
 export async function transferSol(from: Keypair, to: string, lamports: bigint): Promise<string> {
-  return sendIxs([SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: new PublicKey(to), lamports })], [from], { cuLimit: 10_000 });
+  return sendIxs([SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: new PublicKey(to), lamports })], [from], { cuLimit: 10_000, cuPriceMicro: 20_000 }); // fixed: withdraw "max" relies on the exact fee (WITHDRAW_FEE)
 }
 
 export async function transferToken(from: Keypair, to: string, mint: string, amount: bigint): Promise<string> {

@@ -5,7 +5,7 @@ import { PublicKey } from '@solana/web3.js';
 import type { DB, AgentRow } from '../db.ts';
 import * as jup from '../data/jupiter.ts';
 import * as cm from '../chain/program.ts';
-import { conn, programId, executor, sendIxs } from '../chain/conn.ts';
+import { conn, programId, executor, sendIxs, priorityFees } from '../chain/conn.ts';
 import { pumpBuy, pumpSell, jupiterSwap, onPumpCurve, pumpCurveSellValue } from '../chain/swaps.ts';
 import { config } from '../config.ts';
 
@@ -119,7 +119,8 @@ export class ChainTrader implements Trader {
     const built = (await onPumpCurve(m))
       ? await pumpBuy(id, m, lamports, slippageBps / 100, maxAmountIn)
       : await jupiterSwap(id, 'buy', m, await tokenProgramOf(m), lamports, slippageBps);
-    const tx = await sendIxs(built.ixs, [executor()], { cuLimit: 600_000, alts: built.alts });
+    // buys on the pump curve race snipers: higher priority; everything else minimal-ish
+    const tx = await sendIxs(built.ixs, [executor()], { cuLimit: 600_000, alts: built.alts, cuPriceMicro: built.route === 'pump.fun' ? priorityFees.snipeMicro : priorityFees.tradeMicro });
     const qty = await tokenBalance(id, m);
     return { qty, lamports: built.amountIn, tx, route: built.route };
   }
@@ -131,7 +132,7 @@ export class ChainTrader implements Trader {
     const built = (await onPumpCurve(m))
       ? await pumpSell(id, m, qty, slippageBps / 100)
       : await jupiterSwap(id, 'sell', m, await tokenProgramOf(m), qty, slippageBps);
-    const tx = await sendIxs(built.ixs, [executor()], { cuLimit: 600_000, alts: built.alts });
+    const tx = await sendIxs(built.ixs, [executor()], { cuLimit: 600_000, alts: built.alts, cuPriceMicro: priorityFees.tradeMicro });
     const after = await this.bank(a);
     return { qty, lamports: after > before ? after - before : 0n, tx, route: built.route };
   }

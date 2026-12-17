@@ -20,7 +20,8 @@ import { leaderboard } from '../platform/leaderboard.ts';
 import { prizeView, bucketBalance, settlePrize, platformBurn, treasuryAddress } from '../platform/treasury.ts';
 import { periodStart } from '../platform/leaderboard.ts';
 import { economyView, runAgentEconomy } from '../platform/economy.ts';
-import { monitorView } from '../platform/monitor.ts';
+import { monitorView, applyAiSettings } from '../platform/monitor.ts';
+import { ai } from '../ai/index.ts';
 import { alertAdmin } from '../platform/usage.ts';
 import { snapshotAll } from '../platform/leaderboard.ts';
 import { buyToken, quoteBuy, solBalance, transferSol } from '../chain/wallet.ts';
@@ -301,7 +302,12 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
     const patch = req.body as Record<string, unknown>;
     if (typeof patch?.platformTokenCa === 'string' && patch.platformTokenCa && !isValidCa(patch.platformTokenCa.trim())) throw new HttpError(400, 'CA is not a valid address');
     if (typeof patch?.platformTokenCa === 'string') patch.platformTokenCa = patch.platformTokenCa.trim();
-    return updateSettings(db, patch, actor);
+    const next = updateSettings(db, patch, actor);
+    applyAiSettings(next); // provider / model / limits switch immediately
+    return next;
+  });
+  app.post('/v1/admin/ai/probe', { schema: { tags: ['admin'], summary: 'Check the AI provider now (tiny request); returns provider state', security: adm } }, async (req) => {
+    adminActor(req); applyAiSettings(getSettings(db)); await ai.probe(); return ai.view();
   });
   const ProbeBody = z.object({ ca: z.string().min(32).max(64) }).strict();
   app.post('/v1/admin/token/probe', { schema: { tags: ['admin'], summary: 'Check a CA before saving: token mint on this network, price source', security: adm, body: js(ProbeBody) } }, async (req) => {

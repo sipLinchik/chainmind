@@ -5,7 +5,7 @@ import { SENSORS } from '../strategy/catalog.ts';
 import type { Sensor } from '../strategy/rules.ts';
 import type { TokenSnapshot, Tweet } from '../data/types.ts';
 import type { LlmClient } from '../ai/openrouter.ts';
-import { config } from '../config.ts';
+import { ROLE_SENSOR } from '../ai/client.ts';
 
 export type SensorAnswer = 'yes' | 'no' | 'unavailable';
 
@@ -40,7 +40,7 @@ export async function runSensor(llm: LlmClient, s: Sensor, snap: TokenSnapshot, 
   if (!llm.available()) return 'unavailable';
   if (SENSORS[s.id]?.needs === 'tweet' && !tweet) return 'no';
   try {
-    return parseSensorAnswer(await llm.complete(config.modelSensor, sensorMessages(s, snap, tweet), { maxTokens: 10 }));
+    return parseSensorAnswer(await llm.complete(ROLE_SENSOR, sensorMessages(s, snap, tweet), { json: true, maxTokens: 400, timeoutMs: 25_000 }));
   } catch {
     return 'unavailable';
   }

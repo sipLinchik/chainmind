@@ -26,10 +26,10 @@ API docs: `GET /docs` (Swagger UI), `GET /docs/json` (OpenAPI 3). A snapshot is 
 | `RPC_URL` | Helius for the cluster | override RPC |
 | `HELIUS_API_KEY` | | RPC + holders, launch-block buyers, wallet funding |
 | `JUPITER_API_KEY` | | token data, prices, new coins feed, swaps |
-| `SOLANA_TRACKER_API_KEY` | | bundlers / snipers / insiders (optional) |
+| `SOLANA_TRACKER_API_KEY` | | optional; own launch analysis (Helius) + RugCheck are used instead |
 | `TWITTERAPI_IO_KEY` | | X calls, account age, followers (optional) |
-| `OPENROUTER_API_KEY` | | strategy parsing by AI + yes/no sensors (optional) |
-| `AI_MODEL_PARSE`, `AI_MODEL_SENSOR` | sonnet-4.5, gemini-2.5-flash | OpenRouter model ids |
+| `AI_PROVIDER` | proxy | `proxy` (AI_PROXY_BASE_URL + AI_PROXY_API_KEY) or `anthropic` (ANTHROPIC_API_KEY) |
+| models | gpt-6.2-sol, deepseek-v4.1-flash-1214 | admin > Settings > AI (no redeploy) |
 | `AI_MAX_CALLS_PER_HOUR` | 600 | hard cap on AI calls |
 | `CHAINMIND_PROGRAM_ID` | CmEt…MFbk | program id |
 | `EXECUTOR_KEYPAIR` | | path to the executor key file (creates agents, trades by the rules; cannot withdraw) |

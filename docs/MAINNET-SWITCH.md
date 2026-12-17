@@ -10,7 +10,7 @@ Every step is a dry run unless `--execute` is added. Rehearsed end to end on dev
 
 | Item | Where | Check |
 | --- | --- | --- |
-| SOL on the spending wallet `2sMkyUA5GZduF4b2ybSdLWAktvWNkJh1G4tabfJSTdCU` | owner top-up (4.5 SOL planned) | `preflight` prints the balance |
+| SOL on the spending wallet `2sMkyUA5GZduF4b2ybSdLWAktvWNkJh1G4tabfJSTdCU` | owner top-up (1 SOL start, see the budget below) | `preflight` prints the balance |
 | `PRIVY_APP_ID` | Privy dashboard of the owner: login methods = Solana wallets (Phantom, Solflare, Backpack) + X; no email, no embedded wallets; allowed origins `https://app.usechainmind.xyz`, `https://usechainmind.xyz` | `verify` shows `{"mode":"privy"}` |
 | OK from pm for the program deploy and small mainnet tests | board | |
 | Verified build of the program | `/opt/chainmind/verify/<run>/chainmind/target/deploy/chainmind.so` on the VPS (solana-verify, docker) | `preflight` fetches it and prints sha256 |
@@ -37,8 +37,8 @@ bash infra/mainnet-switch.sh verify                          # cluster/live, loo
    it at the end). After the deploy: `solana-verify get-program-hash -u mainnet-beta <id>` must equal the verified build,
    then the OtterSec remote verification (`solana-verify verify-from-repo --remote ...`, the command is printed).
 3. **init**: InitConfig (only the upgrade authority can call it) with admin = spending wallet, executor = platform bot
-   `4fZaXoU8QjDYaGqFkC5Jur42rRAzRQLUu9uCq3WKphAD`; moves `FUND_EXECUTOR` (1.5 SOL by default) to the executor and
-   `FUND_TREASURY` (0.03) to the treasury. Simulated first; nothing is sent when the simulation fails.
+   `4fZaXoU8QjDYaGqFkC5Jur42rRAzRQLUu9uCq3WKphAD`; moves `FUND_EXECUTOR` (0.5 SOL by default) to the executor and
+   `FUND_TREASURY` (0.01) to the treasury. Simulated first; nothing is sent when the simulation fails.
 4. **switch-env**: backs up `api.env` (`/opt/chainmind/backups/api.env.pre-switch.<UTC>`), edits it in place (owner and mode
    stay): `SOLANA_CLUSTER=mainnet-beta`, `EXECUTION_MODE=live`, `PRIVY_APP_ID`, `DB_PATH=/data/chainmind-mainnet.db`
    (fresh database: devnet agents do not exist on mainnet; the devnet DB stays untouched next to it), removes `RPC_URL`
@@ -66,49 +66,76 @@ Partial rollbacks without the script (always back up `api.env` first, edit in pl
 - login only: empty `PRIVY_APP_ID` (Sign-In With Solana); `ALLOW_SIWS=1` keeps both;
 - one agent: admin > Agents > pause (funds untouched); all swaps at once: `SetPaused` by the config admin.
 
-## Capacity of 4.5 SOL
+## Start budget: 1 SOL (owner decision 2026-12-16: cut costs)
 
-Measured and computed on 2026-12-16 (rent = 2576 lamports per byte on mainnet now, priority fee 20 000 micro-lamports per
-compute unit as in the code).
+Measured and computed on 2026-12-16/17 (rent = 2576 lamports per byte on mainnet). Priority fees are now minimal where
+speed does not matter (admin > Settings > network, no redeploy): housekeeping / payouts / launches 1 000, trades and sells
+5 000, pump-curve buys (sniping) 20 000 micro-lamports per compute unit. Withdrawals keep the fixed 20 000 (the "max"
+amount relies on the exact fee).
 
 | Item | Per unit | Source |
 | --- | --- | --- |
-| Program deploy (60 664 bytes) | 0.1567 SOL rent + ~0.001 fees (the buffer holds another 0.157 during the deploy and returns it) | `solana rent 60709 -um` |
+| Program deploy (60 664 bytes) | 0.1567 SOL rent + ~0.001 fees; **peak 0.32 SOL** on the wallet (the buffer holds another 0.157 during the deploy and returns it) | `solana rent 60709 -um` |
 | Config PDA | 0.0005 SOL | 72 bytes, measured by `init` |
-| Agent launch, paid by the executor | **0.0093 SOL** (agent account with rules + PDAs + pump.fun coin + fee sharing config + first fee split) | executor balance before/after 3 devnet launches: 0.00909, 0.00909, 0.00928 |
-| Agent trade (swap through the program) | 0.000017 SOL (5 000 base + 600 000 CU limit x 20 000 micro-lamports) | `sendIxs` limits |
-| Per agent per hour: inbox sweep, decision-log hash, fee split / profit settle / payout | ~0.00003 SOL | 30 000 - 600 000 CU per tx |
-| Token accounts of the agent (ATA rent), copied trades | paid by the agent bank / the user's wallet, not by the platform | program `EnsureAta`, copy executor |
+| Agent launch, paid by the executor | **0.0093 SOL** (rent of agent account + PDAs + pump.fun coin + fee sharing config; priority fee part < 0.00002) | executor balance before/after 3 devnet launches |
+| Agent buy on the pump curve | 0.000017 SOL (5 000 base + 600 000 CU x 20 000) | `sendIxs` |
+| Other agent trade / sell | 0.000008 SOL (5 000 base + 600 000 CU x 5 000) | `sendIxs` |
+| Per agent per hour: inbox sweep, decision-log hash, fee split / settle / payout | ~0.000017 SOL (3 tx x ~5 600) | 30 000 - 600 000 CU per tx at 1 000 |
+| ATA rent of agent tokens, copied trades, agent bank | agent bank / the user's wallet, not the platform | program `EnsureAta`, copy executor |
 
-Budget of 4.5 SOL:
+Gas per agent per day: calm (10 trades per hour) **~0.0034 SOL** (was 0.0048), stress rate (67 trades per hour) ~0.020 SOL (was 0.028).
 
-| Line | SOL |
-| --- | --- |
-| Program deploy + config | 0.16 |
-| Mainnet acceptance with small amounts (reserve, mostly returns) | 0.30 |
-| Treasury top-up | 0.03 |
-| **Executor (gas), over time** | **~4.0** |
+### Split of 1 SOL
 
-What 4.0 SOL of gas buys (30 agents launched = 0.28 SOL, the rest is trading):
+| Line | SOL | Note |
+| --- | --- | --- |
+| Program deploy + config | 0.16 | needs 0.32 on the wallet at the moment of the deploy |
+| Executor (gas + launches), moved at `init` | 0.50 | `FUND_EXECUTOR=0.5` (default now) |
+| Treasury top-up | 0.01 | buybacks / prize payouts fees |
+| Mainnet acceptance, 2 passes | 0.15 | ~0.06 of it comes back (coin sells, withdrawals) |
+| Reserve on the spending wallet | ~0.18 | next executor refill |
 
-| Trading activity | Gas per agent per day | 30 agents per day | Days for 30 agents |
-| --- | --- | --- | --- |
-| calm: 10 trades per agent per hour | 0.0048 SOL | 0.14 SOL | ~26 |
-| stress test rate: 67 trades per agent per hour (measured with 40 loose strategies) | 0.028 SOL | 0.84 SOL | ~4.4 |
+What the executor's 0.5 SOL covers: 2 acceptance launches (0.02) + first 10 agents (0.09) + their calm trading for ~11 days
+(0.034 SOL per day for 10 agents), or 30 agents launched and ~1 day of calm trading.
 
-In trades: 3.7 SOL / 0.000017 = about 218 000 agent trades; or about 430 launches if nothing else is spent.
-AI calls are paid to OpenRouter (credit card or crypto top-up of the OpenRouter account), not from these 4.5 SOL.
-Cheaper trades later: set the compute-unit limit from a simulation instead of the fixed 600 000 (2-3x less priority fee).
+### 20-30 agents
 
-Initial split at `init`: 1.5 SOL to the executor (10 days calm, ~2 days at the stress rate), the rest stays on the
-spending wallet as the refill reserve.
+| | 20 agents | 30 agents |
+| --- | --- | --- |
+| Launches (once) | 0.19 SOL | 0.28 SOL |
+| Gas per day, calm | 0.07 SOL | 0.10 SOL |
+| Gas per day, stress rate | 0.40 SOL | 0.60 SOL |
+| 1 week calm, launches included | ~0.7 SOL | ~1.0 SOL |
+| 2 weeks calm, launches included | ~1.2 SOL | ~1.7 SOL |
+
+So: 1 SOL = deploy + full acceptance + ~10 first agents for about a week and a half. For 20-30 agents add ~1-1.7 SOL
+(1-2 weeks of calm trading) to the spending wallet when the executor alert fires.
+
+Off-chain costs (not from these SOL): AI = owner's proxy (strategy parsing + yes/no checks), Anthropic when switched;
+X data twitterapi.io ~$1-3 per day at 30 agents (one shared batched poll every 90 s + 24 h profile cache);
+RugCheck free; Helius / Jupiter existing keys.
 
 Alert thresholds (admin > Settings > alerts, applied without a redeploy):
-- `executorMinLamports` (gas): default 0.3 SOL = about 2 days of 30 calm agents or ~8 hours at the stress rate, plus
-  5 launches: enough time to refill from the spending wallet (`init --execute` with `FUND_EXECUTOR`, or a plain transfer);
-- `spendMinLamports`: default 0.5 SOL = less than one more executor refill left: time to ask the owner for a top-up;
+- `executorMinLamports` (gas): default 0.1 SOL = about 1 day of 30 calm agents plus a few launches: time to refill from the spending wallet;
+- `spendMinLamports`: default 0.15 SOL = less than one refill left: time to ask the owner for a top-up;
 - `lowBalanceLamports` (treasury and devnet executor): 0.005 SOL (~300 transactions);
 - `loopStaleSeconds`: 180 s without a finished agent loop = alert.
+
+### Mainnet acceptance: 2 passes, 0.01-0.02 SOL per action
+
+Before: admin > Settings > agents `minStartBankLamports` = 0.02 SOL (back to 0.1 after), one platform portfolio
+wallet funded with 0.07 SOL from the spending wallet per pass, hidden updates stay off.
+
+Pass 1 (core path, full checklist of `docs/user-acceptance.md`): login (Privy, Solana wallet), create agent from text,
+"how we understood" + replacements, launch with bank 0.02 (rules on-chain, coin on pump.fun, fee sharing 50/40/10 with admin
+revoked), buy the agent coin for 0.01, agent makes live trades (size from the bank, 0.005-0.01), decision log, copy trade
+0.01 with limit, portfolio export / withdraw max, admin pause / resume, Telegram alert, explorer links.
+
+Pass 2 (economy + regressions): fee sweep and distribution after the coin volume, profit above HWM settle, holders payout
+or burn mode, daily prize buyback + burn with the small pool, platform token CA (if the owner launched it: price, tier,
+buy 0.01), on-chain attack scripts (rules change, withdraw from bank, foreign swap: only failed-tx fees), sell the agent
+coin and the copy position, fixes from pass 1 re-checked.
+
 
 ## Watchdog
 

@@ -11,9 +11,17 @@ import { alertAdmin, flushUsage } from './usage.ts';
 import { treasuryAddress, bucketBalance, settlePrize, platformBurn } from './treasury.ts';
 import { snapshotAll } from './leaderboard.ts';
 import { runAgentEconomy } from './economy.ts';
-import { conn, executor, hasExecutor } from '../chain/conn.ts';
-import { aiUsage, setAiLimit } from '../ai/openrouter.ts';
+import { conn, executor, hasExecutor, setPriorityFees } from '../chain/conn.ts';
+import { ai } from '../ai/index.ts';
+import { xCacheStats } from '../data/twitter.ts';
 import { config } from '../config.ts';
+
+/** Admin AI settings -> live client (provider switch, models, limits). Called every job tick and on settings save. */
+export function applyAiSettings(s: ReturnType<typeof getSettings>) {
+  ai.configure({ maxCallsPerHour: s.ai.maxCallsPerHour, enabled: s.ai.enabled, dailyBudgetUsd: s.ai.dailyBudgetUsd,
+    provider: s.ai.provider === 'env' ? config.aiProvider : s.ai.provider, parseModel: s.ai.parseModel, sensorModel: s.ai.sensorModel });
+  setPriorityFees({ defaultMicro: s.network.priorityMicroDefault, tradeMicro: s.network.priorityMicroTrade, snipeMicro: s.network.priorityMicroSnipe });
+}
 
 export function serviceWallets(): { role: string; address: string; purpose: string }[] {
   const out: { role: string; address: string; purpose: string }[] = [];
@@ -31,13 +39,15 @@ export async function monitorView(db: DB) {
   const health = await walletHealth(db);
   const wallets = serviceWallets().map((w, i) => ({ ...w, lamports: health[i].lamports, low: health[i].low, minLamports: health[i].minLamports, cluster: health[i].cluster }));
   const usage = db.prepare('SELECT day, provider, calls, errors, cost_usd FROM api_usage WHERE day >= ? ORDER BY day DESC, provider').all(new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10)) as { day: string; provider: string; calls: number; errors: number; cost_usd: number }[];
-  const est = usage.map(u => ({ ...u, estUsd: u.provider === 'openrouter' ? u.cost_usd : u.calls * (s.apiCostUsd[u.provider] ?? 0) }));
+  // providers that report exact cost per call (AI) use it, the rest are estimated per call
+  const est = usage.map(u => ({ ...u, estUsd: ['openrouter', 'anthropic', 'twitter'].includes(u.provider) && u.cost_usd > 0 ? u.cost_usd : u.calls * (s.apiCostUsd[u.provider] ?? 0) }));
   const since = Date.now() - 86_400_000;
   return {
     cluster: config.cluster, execution: config.executionMode,
     wallets,
     buckets: { platformBurnLamports: bucketBalance(db, 'platform_burn').toString(), prizePoolLamports: bucketBalance(db, 'prize').toString() },
-    ai: { ...aiUsage, limitPerHour: s.ai.maxCallsPerHour },
+    ai: { ...ai.view(), calls: ai.usage.calls, costUsd: ai.usage.costUsd, limitPerHour: s.ai.maxCallsPerHour, enabled: s.ai.enabled },
+    x: xCacheStats(),
     usage: est,
     spend7dUsd: est.reduce((x, u) => x + u.estUsd, 0),
     states: db.prepare("SELECT run_state, COUNT(*) n FROM agents WHERE status = 'live' GROUP BY run_state").all(),
@@ -119,7 +129,8 @@ export class PlatformJobs {
     const db = this.db;
     try {
       const s = getSettings(db);
-      setAiLimit(s.ai.maxCallsPerHour);
+      applyAiSettings(s);
+      await ai.tick().catch(() => null); // re-probes credits every 30 min while down
       flushUsage(db);
       if (now - this.lastSnapshot >= 5 * 60_000) { this.lastSnapshot = now; await snapshotAll(db, now).catch(() => 0); }
       const agents = db.prepare("SELECT * FROM agents WHERE status = 'live'").all() as unknown as AgentRow[];

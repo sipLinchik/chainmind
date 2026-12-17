@@ -40,10 +40,12 @@ back (stub adapters, "cannot run as written" rule blocks).
 | `JUPITER_API_KEY` | token data, prices, new coins, quotes, swaps |
 | `JUPITER_RPS` (1), `JUPITER_BURST` (3) | global priority pacer of Jupiter calls (one key for every agent; measured limit 10 per 10 s) |
 | `HELIUS_RPS` (40) | limiter of Helius calls (RPC of the cluster + market data; measured 50 rps without errors) |
-| `SOLANA_TRACKER_API_KEY` | bundlers / snipers / insiders (optional) |
-| `TWITTERAPI_IO_KEY` | X calls for strategies: tweets, account age, followers (read only, optional) |
-| `OPENROUTER_API_KEY` | AI strategy parsing and yes/no sensors (optional) |
-| `AI_MODEL_PARSE`, `AI_MODEL_SENSOR` | OpenRouter model ids |
+| `SOLANA_TRACKER_API_KEY` | optional paid source; not used now: bundle / snipers / insiders come from our own launch analysis (Helius) + RugCheck, see research/data-alternatives.md |
+| `TWITTERAPI_IO_KEY` | X calls for strategies: one shared batched poll of all tracked callers, account age, followers, linked wallets (24 h DB cache) |
+| `AI_PROVIDER` | `proxy` (default) or `anthropic`; admin > Settings > AI overrides it without a redeploy |
+| `AI_PROXY_BASE_URL`, `AI_PROXY_API_KEY` | OpenAI-compatible AI proxy (default provider): strategy parsing gpt-6.2-sol, yes/no checks deepseek-v4.1-flash-1214 |
+| `ANTHROPIC_API_KEY` | Anthropic direct (switchable): claude-sonnet-5-5 / claude-haiku-5-5 |
+| models | admin > Settings > AI `parseModel` / `sensorModel` (empty = provider default); limits `maxCallsPerHour`, `dailyBudgetUsd`; provider down = built-in parser + AI checks veto, re-check every 5-30 min |
 | `AI_MAX_CALLS_PER_HOUR` (600) | hard cap (admin setting `ai.maxCallsPerHour` too) |
 
 ## Auth and admin

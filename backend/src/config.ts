@@ -14,8 +14,11 @@ export const config = {
   solanaTrackerKey: env('SOLANA_TRACKER_API_KEY'),
   twitterKey: env('TWITTERAPI_IO_KEY'),
   openrouterKey: env('OPENROUTER_API_KEY'),
-  modelParse: env('AI_MODEL_PARSE', 'anthropic/claude-sonnet-4.5'),
-  modelSensor: env('AI_MODEL_SENSOR', 'google/gemini-2.5-flash'),
+  /** AI provider: "proxy" = owner's OpenAI-compatible endpoint (default), "anthropic" = direct. Switchable in admin. */
+  aiProvider: (env('AI_PROVIDER', 'proxy') === 'anthropic' ? 'anthropic' : 'proxy') as 'proxy' | 'anthropic',
+  proxyBaseUrl: env('AI_PROXY_BASE_URL') || env('CHEAPVIBECODE_BASE_URL'),
+  proxyKey: env('AI_PROXY_API_KEY') || env('CHEAPVIBECODE_API_KEY'),
+  anthropicKey: env('ANTHROPIC_API_KEY'),
   aiMaxCallsPerHour: parseInt(env('AI_MAX_CALLS_PER_HOUR', '600')),
   programId: env('CHAINMIND_PROGRAM_ID', 'CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk'),
   /** path to the executor keypair (signs swaps / agent creation; cannot withdraw agent funds) */
@@ -46,7 +49,7 @@ export function availableSources(over?: Partial<Record<Source, boolean>>): Recor
     helius: !!config.heliusKey,
     solana_tracker: !!config.solanaTrackerKey,
     twitter: !!config.twitterKey,
-    ai: !!config.openrouterKey,
+    ai: !!(config.anthropicKey || (config.proxyKey && config.proxyBaseUrl)),
     ...over,
   };
 }

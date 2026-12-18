@@ -22,6 +22,15 @@ for u in https://github.com/sipLinchik/chainmind https://verify.osec.io/status/C
   code=$(curl -s -o /dev/null -L -w '%{http_code}' "$u"); echo "$code $u"; [ "$code" = 200 ] || { echo "  FAIL"; fail=1; }; done
 code=$(curl -s -o /dev/null -L -w '%{http_code}' https://solscan.io/account/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk); echo "$code solscan program (bot wall 403 ok)"
 curl -s "$B/v1/platform" | grep -o '"verification":{[^}]*}' || fail=1
-curl -sI "$B/" | grep -i '^x-robots-tag: noindex' || fail=1
-echo "$HTML" | grep -o '<meta name="robots"[^>]*>' || fail=1
+# SEO follows launch state (deploy/launch.sh): CA empty = prelaunch, noindex header expected; CA set = live, no noindex
+CA=$(curl -s "$B/v1/platform" | grep -o '"token":{"ca":"[^"]*"' | sed 's/.*"ca":"//; s/"$//')
+ROBOTS=$(curl -sI "$B/" | grep -i '^x-robots-tag:' | tr -d '\r')
+if [ -n "$CA" ]; then
+  echo "live (CA set): x-robots-tag='${ROBOTS:-none}'"
+  echo "$ROBOTS" | grep -qi noindex && { echo "  FAIL noindex after go"; fail=1; }
+  echo "$HTML" | grep -qi '<meta name="robots"[^>]*noindex' && { echo "  FAIL meta noindex after go"; fail=1; }
+else
+  echo "prelaunch (no CA): x-robots-tag='$ROBOTS'"
+  echo "$ROBOTS" | grep -qi noindex || { echo "  FAIL no noindex before go"; fail=1; }
+fi
 [ $fail = 0 ] && echo SMOKE_OK || { echo "SMOKE_FAIL, откат: bash deploy.sh rollback"; exit 1; }

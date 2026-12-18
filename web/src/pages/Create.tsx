@@ -311,8 +311,8 @@ export default function Create() {
             <div className="flex items-center gap-1.5 text-[14px] font-semibold"><RiShieldCheckLine className="size-4 text-accent-600" />Locked at launch</div>
             <ul className="mt-2.5 flex flex-col gap-2 text-[13px] text-text-secondary">
               <li className="flex gap-2"><RiCheckLine className="mt-0.5 size-3.5 shrink-0 text-accent-600" />Rules are written onchain. Nobody can change them, not you and not us.</li>
-              <li className="flex gap-2"><RiCheckLine className="mt-0.5 size-3.5 shrink-0 text-accent-600" />Every buy, sell and skip goes to the public decision log with a reason.</li>
-              <li className="flex gap-2"><RiCheckLine className="mt-0.5 size-3.5 shrink-0 text-accent-600" />Profit above the bank's best level buys the coin back or pays holders.</li>
+              <li className="flex gap-2"><RiCheckLine className="mt-0.5 size-3.5 shrink-0 text-accent-600" />{isPrivate ? "Every buy, sell and skip goes to your decision log with a reason. Only you see it." : "Every buy, sell and skip goes to the public decision log with a reason."}</li>
+              <li className="flex gap-2"><RiCheckLine className="mt-0.5 size-3.5 shrink-0 text-accent-600" />{isPrivate ? "Profit stays in your wallet. Stop the agent any time: open positions are sold to SOL." : "Profit above the bank's best level buys the coin back or pays holders."}</li>
             </ul>
             <div className="mt-3 flex items-center gap-1.5 text-[12px] text-text-tertiary">Trades on <TokenIcon sym="SOL" size={14} /> Solana via <TokenIcon sym="JUP" size={14} /> Jupiter</div>
           </Card>
@@ -321,7 +321,7 @@ export default function Create() {
 
       <Modal isOpen={launching} onOpenChange={(o) => { if (!o && (launched || launchErr)) setLaunching(false); }} size="md" isDismissable={!!(launched || launchErr)}>
         <ModalHeader title={launched ? (isPrivate ? `${name} is running` : `$${ticker} is live`) : launchErr ? "The launch did not finish" : isPrivate ? `Starting ${name}` : `Launching $${ticker}`}
-          description={launched ? "Rules are onchain. Share the agent page and watch the decision log." : launchErr ? "Nothing is charged twice: press Try again to finish on the same draft." : "This takes up to a minute. Keep the tab open."} />
+          description={launched ? (isPrivate ? "Rules are onchain. It trades your wallet now: watch the decision log on the agent page." : "Rules are onchain. Share the agent page and watch the decision log.") : launchErr ? "Nothing is charged twice: press Try again to finish on the same draft." : "This takes up to a minute. Keep the tab open."} />
         <ModalBody>
           {launching && !launchErr && <AgentProgress stepDuration={launched ? 250 : 9000} steps={isPrivate ? ["Compile the rules", "Write rules onchain", "Start trading the wallet"] : ["Compile the rules", "Write rules onchain", "Create the coin on pump.fun", "Lock the fee split", `Send ${fmt(bank || 0, 2)} SOL to the bank`]} />}
           <ErrorLine e={launchErr} />

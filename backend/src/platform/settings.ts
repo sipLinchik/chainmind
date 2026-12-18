@@ -52,7 +52,11 @@ export const SettingsSchema = z.object({
   // launchFeeLamports: paid by the creator at launch to the platform executor (coin + agent accounts rent and fees)
   agents: z.object({ minStartBankLamports: z.number().int().min(0), launchFeeLamports: z.number().int().min(0).max(1_000_000_000) }).strict(),
   tiers: z.array(TierSchema).min(1).max(6),
-  hiddenFeatures: z.object({ launchFromX: Feature, forkRoyalties: Feature, privateAgents: Feature }).strict(),
+  hiddenFeatures: z.object({ launchFromX: Feature, forkRoyalties: Feature, privateAgents: Feature, chainmindTrader: Feature, proofOfMind: Feature }).strict(),
+  /** Proof of Mind: decisions are committed onchain as one Merkle root per agent every this many minutes */
+  proofOfMind: z.object({ batchMinutes: z.number().int().min(1).max(1440) }).strict(),
+  /** $CHAINMIND trader: starts trading once its bank holds at least this much */
+  chainmindTrader: z.object({ minBankLamports: z.number().int().min(0).max(100_000_000_000) }).strict(),
   /** Fork & royalties: share of the fork's creator fees paid to the author of the original (taken from the bank share) */
   forkRoyaltyBps: bps,
   /** Private Agents: fee on each trade, goes to the platform token buyback */
@@ -128,10 +132,12 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'holder', name: 'Holder', minUsd: 100, copyAgents: 5, platformFeeBps: 500, copyFeeBps: 25, privateAgents: 3 },
     { id: 'pro', name: 'Pro', minUsd: 1000, copyAgents: null, platformFeeBps: 200, copyFeeBps: 0, privateAgents: null },
   ],
-  hiddenFeatures: { launchFromX: 'off', forkRoyalties: 'off', privateAgents: 'off' },
+  hiddenFeatures: { launchFromX: 'off', forkRoyalties: 'off', privateAgents: 'off', chainmindTrader: 'off', proofOfMind: 'off' },
+  proofOfMind: { batchMinutes: 10 },
+  chainmindTrader: { minBankLamports: 100_000_000 },
   forkRoyaltyBps: 1000,
   privateAgentFeeBps: 50,
-  xLaunch: { projectHandle: 'chainmind', replyWithLink: true, maxDraftsPerAuthorPerDay: 3 },
+  xLaunch: { projectHandle: 'usechainmindxyz', replyWithLink: false, maxDraftsPerAuthorPerDay: 3 },
   ai: { maxCallsPerHour: 600, enabled: true, dailyBudgetUsd: 5, provider: 'env', parseModel: '', sensorModel: '' },
   copytrade: { slippageBps: 1000 },
   network: { priorityMicroDefault: 1_000, priorityMicroTrade: 5_000, priorityMicroSnipe: 20_000 },
@@ -172,6 +178,7 @@ export function updateSettings(db: DB, patch: unknown, actor: string): Settings 
   const next = SettingsSchema.parse(merge(before, patch));
   kvSet(db, 'settings', JSON.stringify(next));
   cache = { db, s: next };
+  syncOfficialVisibility(db, next);
   audit(db, actor, 'settings.update', diff(before, next));
   return next;
 }
@@ -186,6 +193,14 @@ function diff(a: unknown, b: unknown, path = ''): Record<string, { from: unknown
 
 export function audit(db: DB, actor: string, action: string, details: unknown = {}) {
   db.prepare('INSERT INTO admin_audit (ts, actor, action, details_json) VALUES (?,?,?,?)').run(Date.now(), actor, action, JSON.stringify(details).slice(0, 8000));
+}
+
+/**
+ * The official $CHAINMIND trader is on the public showcase (lists, feed, leaderboard) only while its
+ * update is "on". In "admin" mode it stays off the lists; its page opens for an admin session only.
+ */
+export function syncOfficialVisibility(db: DB, s: Settings = getSettings(db)) {
+  db.prepare('UPDATE agents SET hidden = ? WHERE official = 1').run(s.hiddenFeatures.chainmindTrader === 'on' ? 0 : 1);
 }
 
 export function featureVisible(s: Settings, f: keyof Settings['hiddenFeatures'], isAdmin: boolean): boolean {

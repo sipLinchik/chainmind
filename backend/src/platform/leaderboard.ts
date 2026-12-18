@@ -72,7 +72,7 @@ export async function perfs(db: DB, start: number, end: number | null): Promise<
     const s0 = snapAt(db, a.id, start);
     const trades = (db.prepare("SELECT COUNT(*) n FROM decisions WHERE agent_id = ? AND action IN ('buy','sell') AND ts >= ? AND ts < ?").get(a.id, start, end ?? Date.now() + 1) as { n: number }).n;
     out.push({
-      id: a.id, name: a.name, ticker: a.ticker, mint: a.mint, createdAt: a.created_at, launchedAt: a.launched_at, hidden: !!a.hidden,
+      id: a.id, name: a.name, ticker: a.ticker, mint: a.mint, createdAt: a.created_at, launchedAt: a.launched_at, hidden: !!a.hidden, official: !!a.official,
       equityNow: cur.equity, equityStart: s0 ? BigInt(s0.equity) : 0n,
       depositsInPeriod: cur.deposits - (s0 ? BigInt(s0.deposits_total) : 0n), depositsTotal: cur.deposits,
       bank: cur.bank, tradesInPeriod: trades,
@@ -94,7 +94,7 @@ function extras(db: DB, id: string) {
 const view = (db: DB, r: Ranked) => ({
   rank: r.rank, id: r.id, name: r.name, ticker: r.ticker, mint: r.mint, pnlPct: r.pnlPct, pnlLamports: r.pnlLamports.toString(),
   equityLamports: r.equityNow.toString(), bankLamports: r.bank.toString(), trades: r.tradesInPeriod, eligible: r.eligible, reason: r.reason,
-  launchedAt: r.launchedAt, ...extras(db, r.id),
+  launchedAt: r.launchedAt, ...(r.official ? { official: true } : {}), ...extras(db, r.id),
 });
 
 let lbCache: { at: number; tab: string; data: unknown } | null = null;

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   RiArrowLeftSLine, RiShareForwardLine, RiFileCopyLine, RiShoppingBag3Line, RiShieldCheckLine, RiWallet3Line, RiGitForkLine,
-  RiLineChartLine, RiFireLine, RiStackLine, RiExternalLinkLine, RiCheckLine, RiSearchEyeLine, RiCloseCircleLine, RiPulseLine, RiStopCircleLine, RiCoinsLine,
+  RiLineChartLine, RiFireLine, RiStackLine, RiExternalLinkLine, RiCheckLine, RiSearchEyeLine, RiCloseCircleLine, RiPulseLine, RiStopCircleLine, RiCoinsLine, RiFingerprintLine,
 } from "@remixicon/react";
 import { AreaChartCard } from "@/components/application/charts/area-chart-card";
 import { TaskList } from "@/components/application/task-list/task-list";
@@ -25,6 +25,7 @@ import { PillTabs } from "../ui/controls";
 import { PillBtn } from "../ui/Shell";
 import { WalletPick, useWallets } from "../ui/wallets";
 import { cx } from "@/utils/cx";
+import { ProofOfMindCard, DecisionProof } from "./ProofOfMind";
 
 type Panel = "buy" | "copy" | "fund" | null;
 const NOT_CLAIMED = "11111111111111111111111111111111";
@@ -33,8 +34,9 @@ const dayKey = (ts: number) => Math.floor(ts / DAY) * DAY;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const compact = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n.toFixed(0));
 
-export default function Agent() {
-  const { id = "" } = useParams();
+export default function Agent({ agentId }: { agentId?: string } = {}) {
+  const params = useParams();
+  const id = agentId ?? params.id ?? "";
   const [qs, setQs] = useSearchParams();
   const { me, login } = useAuth();
   const links = useLinks();
@@ -46,16 +48,23 @@ export default function Agent() {
   // live execution: the bank balance and high-water mark are read from the chain
   const liveOn = !!a.data && ["live", "paused", "stopped"].includes(a.data.status) && a.data.stats?.paperBankLamports == null && a.data.mode !== "private" && !!a.data.onchain?.agent;
   const live = usePoll<any>(() => (liveOn ? api(`/v1/agents/${id}/onchain`) : Promise.resolve(null)), 30_000, [id, liveOn]);
+  // private agent: the bank is the SOL of the portfolio wallet it trades (owner only)
+  const privOn = !!a.data?.private?.wallet?.id && !!me;
+  const privWallets = usePoll<any>(() => (privOn ? api("/v1/portfolio") : Promise.resolve(null)), 30_000, [id, privOn]);
   const [panel, setPanel] = useState<Panel>((qs.get("panel") as Panel) ?? null);
   const [verify, setVerify] = useState(false);
   const [logTab, setLogTab] = useState<"all" | "buy" | "sell" | "skip">("all");
+  const plat = usePlatform();
+  const [proofId, setProofId] = useState<number | null>(null);
 
   const ag = a.data;
   const positions: any[] = pos.data?.positions ?? [];
   const open = positions.filter((p) => p.status === "open");
   const closed = positions.filter((p) => p.status === "closed");
   const events: any[] = eco.data?.events ?? [];
-  const decisions: any[] = (dec.data?.decisions ?? []).filter((d: any) => logTab === "all" || d.action === logTab);
+  // a filtered tab asks the server for that action (skips flood the latest 60, buys and sells would look empty)
+  const decTab = usePoll<any>(() => (logTab === "all" ? Promise.resolve(null) : api(`/v1/agents/${id}/decisions?limit=60&action=${logTab}`)), 10_000, [id, logTab]);
+  const decisions: any[] = logTab === "all" ? dec.data?.decisions ?? [] : (decTab.data?.decisions ?? []).filter((d: any) => d.action === logTab);
   const row = day.data?.rows?.find((r: any) => r.id === id);
 
   const series = useMemo(() => {
@@ -70,8 +79,11 @@ export default function Agent() {
   if (!ag) return <div className="flex min-h-[40vh] items-center justify-center"><span className="size-6 animate-spin rounded-full border-2 border-accent-200 border-t-accent-600" aria-label="Loading" /></div>;
 
   const isPrivate = ag.mode === "private";
-  const share = `${location.origin}/agent/${ag.id}`;
-  const bankL = ag.stats.paperBankLamports != null ? ag.stats.paperBankLamports : live.data?.balances?.bankTradable ?? null;
+  const off = ag.official ?? null; // the official $CHAINMIND trader (hidden update)
+  const share = off ? `${location.origin}/trader` : `${location.origin}/agent/${ag.id}`;
+  const privWallet = isPrivate ? (privWallets.data?.wallets ?? []).find((w: any) => w.id === ag.private?.wallet?.id) : null;
+  const bankL = ag.stats.paperBankLamports != null ? ag.stats.paperBankLamports : isPrivate ? privWallet?.solLamports ?? null : live.data?.balances?.bankTradable ?? null;
+  const todayPnl = closed.filter((p) => p.closed_at && p.exit_lamports != null && dayKey(p.closed_at) === dayKey(Date.now())).reduce((s, p) => s + (p.exit_lamports - p.cost_lamports), 0);
   const hwm = ag.economics?.paper?.highWaterMarkLamports ?? live.data?.counters?.highWaterMark ?? null;
   const wins = closed.filter((p) => (p.exit_lamports ?? 0) > p.cost_lamports).length;
   const bought = events.filter((e) => e.kind === "buyback" || e.kind === "prize_buyback").reduce((s, e) => s + Number(e.lamports), 0);
@@ -80,6 +92,7 @@ export default function Agent() {
   const chartEmpty = series.every((d) => d.pnl === 0 && d.buyback === 0);
   const split = ag.economics.feeSplit;
   const canAct = ag.status === "live" && !isPrivate;
+  const pomOn = !!plat?.features?.proofOfMind && !!ag.onchain.agent; // hidden update "Proof of Mind"
   const copyLink = () => { void navigator.clipboard?.writeText(share); toast.success("Link copied", { description: share }); };
 
   return (
@@ -110,7 +123,8 @@ export default function Agent() {
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <StatusChip ag={ag} />
-                {!isPrivate && <span className={cx("inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-semibold", ag.mode === "burn" ? "bg-accent-100 text-accent-700 dark:bg-accent-950 dark:text-accent-300" : "bg-ink text-ink-text")}>{ag.mode === "burn" ? "Profit buys back & burns $" + ag.ticker : "Profit pays holders hourly"}</span>}
+                {off && <span className="bg-brand-btn inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold text-white"><RiFireLine className="size-3.5" />Official · $CHAINMIND trader</span>}
+                {!isPrivate && !off && <span className={cx("inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-semibold", ag.mode === "burn" ? "bg-accent-100 text-accent-700 dark:bg-accent-950 dark:text-accent-300" : "bg-ink text-ink-text")}>{ag.mode === "burn" ? "Profit buys back & burns $" + ag.ticker : "Profit pays holders hourly"}</span>}
                 {isPrivate && <span className="inline-flex h-6 items-center rounded-full bg-ink px-2.5 text-[12px] font-semibold text-ink-text">Private agent</span>}
                 {ag.onchain.links?.agent
                   ? <a href={ag.onchain.links.agent} target="_blank" rel="noreferrer" title="Agent account with the rules, in the explorer" className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] font-semibold hover:border-accent-300 hover:text-accent-700"><RiShieldCheckLine className="size-3.5 text-accent-600" />Rules onchain<RiExternalLinkLine className="size-3" /></a>
@@ -118,7 +132,7 @@ export default function Agent() {
                 <VerifiedBadge href={links.verified} />
               </div>
               <div className="mt-1.5 text-[13px] text-text-tertiary">
-                {ag.creatorWallet === NOT_CLAIMED ? "not claimed yet" : <>by <a href={addrUrl(ag.creatorWallet)} target="_blank" rel="noreferrer" className="font-semibold text-text-secondary tnum hover:text-accent-600">{short(ag.creatorWallet)}</a></>}
+                {off ? <>by Chainmind · funded by $CHAINMIND creator fees</> : ag.creatorWallet === NOT_CLAIMED ? "not claimed yet" : <>by <a href={addrUrl(ag.creatorWallet)} target="_blank" rel="noreferrer" className="font-semibold text-text-secondary tnum hover:text-accent-600">{short(ag.creatorWallet)}</a></>}
                 {ag.launchedAt && <> · launched {agoShort(ag.launchedAt)} ago</>}
                 {!isPrivate && <> · {eco.data?.copiers ?? 0} copiers</>}
                 {ag.fork?.parentId && <> · fork of <ParentLink id={ag.fork.parentId} /></>}
@@ -138,7 +152,7 @@ export default function Agent() {
               <PillBtn icon={RiFileCopyLine} variant="ink" onClick={() => setPanel("copy")}>Copy trades</PillBtn>
               {ag.onchain.mint && <PillBtn icon={RiShoppingBag3Line} variant="brand" onClick={() => setPanel("buy")}>Buy ${ag.ticker}</PillBtn>}
             </> : <PillBtn icon={RiShoppingBag3Line} variant="brand" onClick={() => void login()}>Sign in to buy or copy</PillBtn>)}
-            {ag.status === "live" && ag.private && <StopButton agent={ag} onDone={a.reload} />}
+            {ag.status === "live" && ag.private && <StopButton agent={ag} onDone={() => { a.reload(); pos.reload(); dec.reload(); privWallets.reload(); }} />}
           </div>
         </div>
       </Card>
@@ -149,16 +163,21 @@ export default function Agent() {
           {ag.status === "stopped" ? <b>Stopped {agoShort(ag.private.stoppedAt)} ago. The rules stay onchain unchanged; create a new agent to trade differently.</b> : "Stop it any time: funds stay in the wallet."}
         </div>
       )}
+      {off && <OfficialStrip off={off} bankL={bankL} runState={ag.runState} />}
       {ag.x && ag.status === "draft" && <XDraft agent={ag} onDone={a.reload} />}
       {ag.status === "failed" && !isPrivate && <FailedLaunch agent={ag} onDone={a.reload} />}
 
       {/* kpis */}
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard featured label="Bank" value={toSol(bankL)} decimals={toSol(bankL) < 1 ? 4 : 2} suffix="SOL" foot={isPrivate ? "Trades" : "High-water mark"} footValue={isPrivate ? "your wallet" : hwm != null ? solL(hwm, 3) : "–"} icon={RiWallet3Line} delay={60}
-          onClick={() => ag.onchain.links?.bank && window.open(ag.onchain.links.bank, "_blank")} />
-        <KpiCard label="PnL today" value={row ? toSol(row.pnlLamports) : 0} decimals={3} suffix="SOL" delta={row ? row.pnlPct : undefined} foot="Rank today" footValue={row?.rank ? `#${row.rank}` : row?.reason ?? "not ranked"} icon={RiLineChartLine} iconTone="ink" delay={110} />
+          onClick={() => { const u = isPrivate ? (ag.private?.wallet?.address ? addrUrl(ag.private.wallet.address) : null) : ag.onchain.links?.bank; if (u) window.open(u, "_blank"); }} />
+        {isPrivate
+          ? <KpiCard label="PnL today" value={toSol(todayPnl)} decimals={4} suffix="SOL" foot="Leaderboard" footValue="private, not listed" icon={RiLineChartLine} iconTone="ink" delay={110} />
+          : <KpiCard label="PnL today" value={row ? toSol(row.pnlLamports) : off ? toSol(todayPnl) : 0} decimals={off && !row ? 4 : 3} suffix="SOL" delta={row ? row.pnlPct : undefined} foot={off ? "Daily prize" : "Rank today"} footValue={off ? "official, not in the race" : row?.rank ? `#${row.rank}` : row?.reason ?? "not ranked"} icon={RiLineChartLine} iconTone="ink" delay={110} />}
         <KpiCard label="Trades closed" value={ag.stats.closedTrades ?? 0} foot="Win rate" footValue={closed.length ? `${Math.round((wins / closed.length) * 100)}%` : "–"} icon={RiStackLine} iconTone="violet" delay={160} />
-        {ag.mode === "holders"
+        {isPrivate
+          ? <KpiCard label="Realized PnL" value={toSol(ag.stats.realizedPnlLamports ?? 0)} decimals={4} suffix="SOL" foot="Open positions" footValue={String(open.length)} icon={RiCoinsLine} iconTone="violet" delay={210} />
+          : ag.mode === "holders"
           ? <KpiCard label="Paid to holders" value={toSol(paid)} decimals={3} suffix="SOL" foot="Realized PnL" footValue={solL(ag.stats.realizedPnlLamports, 3)} icon={RiCoinsLine} iconTone="violet" delay={210} />
           : <KpiCard label="Bought back" value={toSol(bought)} decimals={3} suffix="SOL" foot="Coins burned" footValue={burned ? `${compact(burned)} $${ag.ticker}` : "0"} icon={RiFireLine} iconTone="violet" delay={210} />}
       </div>
@@ -236,14 +255,17 @@ export default function Agent() {
                   {d.details?.out && d.details?.cost && <div className={cx("text-[13px] font-semibold tnum", Number(d.details.out) >= Number(d.details.cost) ? "text-pos" : "text-neg")}>{pct((Number(d.details.out) / Number(d.details.cost) - 1) * 100)}</div>}
                   <div className="text-[11px] text-text-tertiary">{agoShort(d.ts)} ago</div>
                 </div>
+                {pomOn && <Hint label="Proof of this decision"><button aria-label="Proof of this decision" onClick={() => setProofId(d.id)} className="flex size-6.5 items-center justify-center rounded-full text-text-tertiary hover:bg-tile hover:text-accent-600"><RiFingerprintLine className="size-3.5" /></button></Hint>}
                 {d.tx && <Hint label="View transaction"><a aria-label="View transaction" href={txUrl(d.tx)} target="_blank" rel="noreferrer" className="flex size-6.5 items-center justify-center rounded-full text-text-tertiary hover:bg-tile hover:text-accent-600"><RiExternalLinkLine className="size-3.5" /></a></Hint>}
               </li>
             ))}
-            {dec.data && decisions.length === 0 && <li className="py-8 text-center text-[13px] text-text-tertiary">{logTab === "all" ? "No decisions yet. Every buy, sell and skip lands here with the reason." : "No decisions of this type yet."}</li>}
+            {(logTab === "all" ? dec.data : decTab.data) && decisions.length === 0 && <li className="py-8 text-center text-[13px] text-text-tertiary">{logTab === "all" ? "No decisions yet. Every buy, sell and skip lands here with the reason." : "No decisions of this type yet."}</li>}
           </ul>
         </Card>
       </div>
 
+      {pomOn && <ProofOfMindCard id={ag.id} cluster={plat?.cluster ?? "mainnet-beta"} />}
+      <DecisionProof id={proofId} onClose={() => setProofId(null)} />
       {ag.fork && ag.status !== "draft" && !isPrivate && <ForkTree id={ag.id} />}
 
       {/* positions + economy */}
@@ -274,7 +296,7 @@ export default function Agent() {
           ) : <EmptyState icon={RiPulseLine} title="No open positions">Closed trades: {closed.length}. New entries appear here the moment the agent buys.</EmptyState>}
         </Card>
         <Card className="p-5" delay={440}>
-          {isPrivate ? (<>
+          {off ? <OfficialEconomy off={off} events={events} loaded={!!eco.data} /> : isPrivate ? (<>
             <CardTitle>Fees</CardTitle>
             <p className="mt-1 text-[13px] text-text-tertiary">A private agent has no coin. A small fee on each trade goes to the platform token buyback; everything else stays in your wallet.</p>
           </>) : (<>
@@ -317,6 +339,82 @@ export default function Agent() {
       <VerifyOnchain open={verify} agent={ag} onClose={() => setVerify(false)} />
     </>
   );
+}
+
+// ------------------------------------------------------------ official $CHAINMIND trader (hidden update)
+function CopyAddr({ addr, label }: { addr: string; label: string }) {
+  return (
+    <button onClick={() => { void navigator.clipboard?.writeText(addr); toast.success(`${label} copied`, { description: addr }); }}
+      className="group inline-flex max-w-full items-center gap-1.5 text-left font-mono text-[13px] break-all text-text-primary hover:text-accent-700">
+      {addr}<RiFileCopyLine className="size-3.5 shrink-0 text-text-tertiary group-hover:text-accent-600" />
+    </button>
+  );
+}
+
+/** Bank deposit address, threshold and the two 80/20 splits, right under the header. */
+function OfficialStrip({ off, bankL, runState }: { off: any; bankL: number | null; runState: string }) {
+  const min = Number(off.minBankLamports ?? 0);
+  const fill = bankL != null && min > 0 ? Math.min(100, (bankL / min) * 100) : 0;
+  return (
+    <div className="cm-in mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <Card className="p-4">
+        <div className="flex items-center gap-2 text-[12px] font-semibold text-text-tertiary"><RiWallet3Line className="size-3.5 text-accent-600" />Bank deposit address</div>
+        <div className="mt-1.5"><CopyAddr addr={off.depositAddress} label="Deposit address" /></div>
+        <p className="mt-1.5 text-[12px] text-text-tertiary">A program account with no private key and no withdraw. SOL sent here becomes trading capital.</p>
+        {runState === "waiting_funds" && min > 0 && (
+          <div className="mt-2.5">
+            <div className="flex justify-between text-[12px]"><span className="text-text-secondary">Starts trading at {solL(min, 2)}</span><span className="font-semibold tnum">{solL(bankL ?? 0, 3)}</span></div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-tile"><span className="block h-full rounded-full bg-accent-500 transition-[width] duration-700" style={{ width: `${fill}%` }} /></div>
+          </div>
+        )}
+      </Card>
+      <Card className="p-4">
+        <div className="flex items-center gap-2 text-[12px] font-semibold text-text-tertiary"><RiCoinsLine className="size-3.5 text-accent-600" />Funded by $CHAINMIND fees</div>
+        <div className="mt-2 flex h-3 overflow-hidden rounded-full"><span className="h-full bg-accent-500" style={{ width: `${off.feesToBankBps / 100}%` }} /><span className="h-full bg-ink" style={{ width: `${100 - off.feesToBankBps / 100}%` }} /></div>
+        <ul className="mt-2 flex flex-col gap-1 text-[13px]">
+          <li className="flex justify-between"><span className="flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-accent-500" />Trader bank</span><b className="tnum">{off.feesToBankBps / 100}%</b></li>
+          <li className="flex justify-between"><span className="flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-ink" />Team</span><b className="tnum">{100 - off.feesToBankBps / 100}%</b></li>
+        </ul>
+      </Card>
+      <Card className="p-4">
+        <div className="flex items-center gap-2 text-[12px] font-semibold text-text-tertiary"><RiFireLine className="size-3.5 text-accent-600" />Profit</div>
+        <div className="mt-2 flex h-3 overflow-hidden rounded-full"><span className="h-full bg-accent-600" style={{ width: `${off.profitBurnBps / 100}%` }} /><span className="h-full bg-accent-200" style={{ width: `${100 - off.profitBurnBps / 100}%` }} /></div>
+        <ul className="mt-2 flex flex-col gap-1 text-[13px]">
+          <li className="flex justify-between"><span className="flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-accent-600" />Buys back & burns $CHAINMIND</span><b className="tnum">{off.profitBurnBps / 100}%</b></li>
+          <li className="flex justify-between"><span className="flex items-center gap-1.5"><i className="size-2.5 rounded-full bg-accent-200" />Stays in the bank</span><b className="tnum">{100 - off.profitBurnBps / 100}%</b></li>
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
+const ECO_LABEL: Record<string, string> = { profit_settled: "Profit locked: 80% to the buyback", buyback: "Bought back", burn: "Burned", paper_profit: "Profit share (paper)" };
+/** Buyback & burn log of the official trader, every line with its transaction. */
+function OfficialEconomy({ off, events, loaded }: { off: any; events: any[]; loaded: boolean }) {
+  const list = events.filter((e) => ["profit_settled", "buyback", "burn", "paper_profit"].includes(e.kind)).slice(0, 10);
+  return (<>
+    <CardTitle>Buyback & burn</CardTitle>
+    <p className="mt-1 text-[13px] text-text-tertiary">{off.profitBurnBps / 100}% of the profit above the bank's high-water mark buys $CHAINMIND on the market and burns it. Checked every hour.</p>
+    <div className="mt-3 flex flex-col gap-1.5">
+      {list.map((e, i) => (
+        <div key={i} className="cm-row flex items-center gap-2.5 rounded-xl bg-tile px-2.5 py-2 text-[13px]" style={{ animationDelay: `${i * 40}ms` }}>
+          <span className="flex size-6.5 shrink-0 items-center justify-center rounded-full bg-accent-100 text-accent-700 dark:bg-accent-950 dark:text-accent-300">{e.kind === "burn" ? <RiFireLine className="size-3.5" /> : e.kind === "buyback" ? <RiShoppingBag3Line className="size-3.5" /> : <RiCoinsLine className="size-3.5" />}</span>
+          <span className="min-w-0 flex-1 truncate" title={e.note ?? ""}>
+            <b>{ECO_LABEL[e.kind] ?? e.kind.replace(/_/g, " ")}</b>{" "}
+            {e.kind === "burn" ? `${compact(Number(e.tokens ?? 0) / 1e6)} $CHAINMIND` : e.kind === "buyback" ? `${compact(Number(e.tokens ?? 0) / 1e6)} $CHAINMIND for ${solL(e.lamports, 4)}` : e.lamports ? solL(e.lamports, 4) : ""}
+          </span>
+          <span className="shrink-0 text-[12px] text-text-tertiary">{agoShort(e.ts)} ago</span>
+          {e.tx && <a href={txUrl(e.tx)} target="_blank" rel="noreferrer" className="shrink-0 font-semibold text-accent-600 hover:underline">tx</a>}
+        </div>
+      ))}
+      {loaded && list.length === 0 && <div className="rounded-2xl border border-dashed border-line p-3 text-[13px] text-text-tertiary">No buybacks yet. The first one runs after the first profit above the high-water mark.</div>}
+    </div>
+    <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
+      <span className="text-text-tertiary">Bank</span><a className="font-mono text-accent-600 hover:underline" href={addrUrl(off.bank)} target="_blank" rel="noreferrer">{short(off.bank)}</a>
+      <span className="text-text-tertiary">Buyback pool</span><a className="font-mono text-accent-600 hover:underline" href={addrUrl(off.buybackPool)} target="_blank" rel="noreferrer">{short(off.buybackPool)}</a>
+      <span className="text-text-tertiary">$CHAINMIND</span><a className="font-mono text-accent-600 hover:underline" href={`https://pump.fun/coin/${off.ca}`} target="_blank" rel="noreferrer">{short(off.ca)}</a>
+    </div>
+  </>);
 }
 
 function StatusChip({ ag }: { ag: any }) {

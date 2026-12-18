@@ -65,7 +65,7 @@ export async function createDraft(db: DB, llm: LlmClient, inp: DraftInput): Prom
   const split = feeSplitFor(s, inp.mode, inp.platformFeeBps ?? s.fees.platformBps);
   // fork: the author of the original gets a share of the fork's creator fees forever (fixed at launch)
   const parent = inp.parentId ? getAgent(db, inp.parentId) : null;
-  if (inp.parentId && (!parent || parent.status !== 'live' || parent.mode === 'private')) throw new HttpError(400, 'only a live agent with a coin can be forked');
+  if (inp.parentId && (!parent || parent.status !== 'live' || parent.mode === 'private' || parent.official)) throw new HttpError(400, 'only a live agent with a coin can be forked');
   const royaltyBps = parent && inp.mode !== 'private' ? s.forkRoyaltyBps : 0;
   db.prepare(`INSERT INTO agents (id, status, creator_wallet, name, ticker, description, image_url, mode, strategy_text, compile_json, parent_id,
     platform_fee_bps, profit_bps, reward_bps, owner_user_id, royalty_bps, royalty_wallet, wallet_id, source, x_author_id, x_author_handle, x_tweet_id, created_at, updated_at)
@@ -130,7 +130,9 @@ export async function launchAgent(db: DB, id: string, publicBaseUrl: string): Pr
     }
     db.prepare("UPDATE agents SET status = 'live', launch_json = ?, launched_at = ?, run_state = 'idle', updated_at = ? WHERE id = ?")
       .run(JSON.stringify(launch), Date.now(), Date.now(), a.id);
-    logDecision(db, a.id, 'wait', 'Agent launched: rules are on-chain and cannot be changed. Waiting for the starting bank.', { tx: launch.agentSig });
+    logDecision(db, a.id, 'wait', a.mode === 'private'
+      ? 'Agent started: rules are on-chain and cannot be changed. It trades the SOL in your wallet.'
+      : 'Agent launched: rules are on-chain and cannot be changed. Waiting for the starting bank.', { tx: launch.agentSig });
   } catch (e) {
     db.prepare("UPDATE agents SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run(String((e as Error).message).slice(0, 500), Date.now(), a.id);
     throw new HttpError(502, `launch failed: ${String((e as Error).message).slice(0, 300)}`);
@@ -145,7 +147,12 @@ export function agentView(db: DB, a: AgentRow, vis: Visible = NONE) {
   const split = splitOf(a);
   if (!vis.forkRoyalties) { delete split.royaltyBps; delete split.royaltyWallet; }
   // hidden updates add their fields only when visible to this request
-  const fork = vis.forkRoyalties ? {
+  // the official $CHAINMIND trader: funded by the team (80% of $CHAINMIND creator fees), 80% of profit burns $CHAINMIND; not forkable
+  const official = a.official && vis.chainmindTrader ? {
+    kind: 'chainmind-trader', label: 'Official · $CHAINMIND trader', ca: a.mint, depositAddress: a.inbox, bank: a.vault, buybackPool: a.reward,
+    feesToBankBps: 8000, profitBurnBps: a.profit_bps, minBankLamports: getSettings(db).chainmindTrader.minBankLamports, dailyPrize: false,
+  } : undefined;
+  const fork = vis.forkRoyalties && !a.official ? {
     parentId: a.parent_id, royaltyBps: a.royalty_bps, royaltyWallet: a.royalty_wallet,
     forks: (db.prepare("SELECT COUNT(*) n FROM agents WHERE parent_id = ? AND status != 'draft' AND hidden = 0").get(a.id) as { n: number }).n,
   } : undefined;
@@ -157,7 +164,7 @@ export function agentView(db: DB, a: AgentRow, vis: Visible = NONE) {
   return {
     id: a.id, status: a.status, runState: a.run_state, name: a.name, ticker: a.ticker, description: a.description, imageUrl: a.image_url,
     mode: a.mode, creatorWallet: a.creator_wallet, createdAt: a.created_at, launchedAt: a.launched_at, error: a.error,
-    ...(fork ? { fork } : {}), ...(priv ? { private: priv } : {}), ...(x ? { x } : {}),
+    ...(fork ? { fork } : {}), ...(priv ? { private: priv } : {}), ...(x ? { x } : {}), ...(official ? { official } : {}),
     strategy: a.strategy_text,
     understood: comp.understood, notExecutable: comp.unsupported, defaults: comp.defaults, rules: comp.rules, parser: comp.engine,
     economics: { platformFeeBps: a.platform_fee_bps, profitShareBps: a.profit_bps, feeSplit: split,
@@ -182,7 +189,8 @@ export async function verifyOnchain(a: AgentRow, vis: Visible = NONE) {
   const [acc, inbox, vault, reward] = await Promise.all([c.getAccountInfo(new PublicKey(a.agent_pda)), c.getBalance(new PublicKey(a.inbox!)), c.getBalance(new PublicKey(a.vault!)), c.getBalance(new PublicKey(a.reward!))]);
   if (!acc) throw new HttpError(404, 'agent account not found on-chain');
   const d = cm.decodeAgent(acc.data);
-  const sharing = a.mint ? await readSharingConfig(new PublicKey(a.mint)).catch(() => null) : null;
+  // the official $CHAINMIND trader has no fee sharing of its own (the team funds it by hand)
+  const sharing = a.mint && !a.official ? await readSharingConfig(new PublicKey(a.mint)).catch(() => null) : null;
   return {
     agentAccount: a.agent_pda, owner: acc.owner.toBase58(),
     rulesOnchain: d.rules.toString('utf8'), rulesHashOnchain: d.rulesHash, rulesMatchCompiled: d.rulesHash === comp.onchain.rulesHash,

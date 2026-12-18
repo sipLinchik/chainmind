@@ -81,7 +81,10 @@ export interface AgentPerf {
   bank: bigint;
   tradesInPeriod: number;
   hidden?: boolean;
+  /** the official $CHAINMIND trader: listed, never ranked for the daily prize */
+  official?: boolean;
 }
+export const OFFICIAL_NOT_RANKED = 'official $CHAINMIND trader: not in the daily prize race';
 export interface Ranked extends AgentPerf { pnlPct: number; pnlLamports: bigint; eligible: boolean; reason: string | null; rank: number | null }
 
 /** PnL% of a period: (equity now - equity at start - deposits) / (equity at start + deposits). */
@@ -95,7 +98,8 @@ export function rankDaily(agents: AgentPerf[], lb: Settings['leaderboard']): Ran
   const rows: Ranked[] = agents.filter(a => !a.hidden).map(a => {
     const { pnlLamports, pnlPct } = periodPnl(a);
     let reason: string | null = null;
-    if (a.bank < BigInt(lb.minBankLamports)) reason = `bank below ${lb.minBankLamports / 1e9} SOL`;
+    if (a.official) reason = OFFICIAL_NOT_RANKED;
+    else if (a.bank < BigInt(lb.minBankLamports)) reason = `bank below ${lb.minBankLamports / 1e9} SOL`;
     else if (a.tradesInPeriod < lb.minTradesDay) reason = `fewer than ${lb.minTradesDay} ${lb.minTradesDay === 1 ? 'trade' : 'trades'} today`;
     return { ...a, pnlPct, pnlLamports, eligible: !reason, reason, rank: null };
   });

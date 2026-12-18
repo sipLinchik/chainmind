@@ -1,5 +1,6 @@
 // Connection, executor key and a small send helper (priority fee, v0 + lookup tables, confirm).
 import { readFileSync } from 'node:fs';
+import bs58 from 'bs58';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
 import type { AddressLookupTableAccount, TransactionInstruction } from '@solana/web3.js';
 import { config, rpcUrl } from '../config.ts';
@@ -67,7 +68,7 @@ export function decodeProgramError(e: unknown): string {
 export const priorityFees = { defaultMicro: 1_000, tradeMicro: 5_000, snipeMicro: 20_000 };
 export function setPriorityFees(p: Partial<typeof priorityFees>) { Object.assign(priorityFees, p); }
 
-export async function sendIxs(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[] } = {}): Promise<string> {
+export async function sendIxs(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[]; onSigned?: (sig: string) => void } = {}): Promise<string> {
   // mainnet RPC pools: the preflight node can lag behind the node that gave the blockhash ("Blockhash not found");
   // nothing was sent in that case, so a retry with a fresh blockhash is safe
   for (let attempt = 0; ; attempt++) {
@@ -75,7 +76,7 @@ export async function sendIxs(ixs: TransactionInstruction[], signers: Keypair[],
     catch (e) { if (attempt >= 2 || !/Blockhash not found/i.test(String(e))) throw e; await new Promise(r => setTimeout(r, 800 * (attempt + 1))); }
   }
 }
-async function sendIxsOnce(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[] }): Promise<string> {
+async function sendIxsOnce(ixs: TransactionInstruction[], signers: Keypair[], opts: { cuLimit?: number; cuPriceMicro?: number; alts?: AddressLookupTableAccount[]; onSigned?: (sig: string) => void }): Promise<string> {
   const c = conn();
   const pre = [
     ComputeBudgetProgram.setComputeUnitLimit({ units: opts.cuLimit ?? 400_000 }),
@@ -88,6 +89,8 @@ async function sendIxsOnce(ixs: TransactionInstruction[], signers: Keypair[], op
   let raw: Uint8Array;
   try { raw = tx.serialize(); } catch { throw new Error('transaction too large (serialize overflow)'); }
   if (raw.length > 1232) throw new Error(`transaction too large: ${raw.length} bytes`);
+  // the signature is known before sending: callers that must never lose track of a landed tx record it first
+  opts.onSigned?.(bs58.encode(tx.signatures[0]));
   const sig = await c.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 });
   await confirmSig(c, sig, lastValidBlockHeight);
   return sig;

@@ -10,6 +10,7 @@ import { RoutedTrader, privateTrader } from './engine/privateTrader.ts';
 import { XLauncher } from './platform/xlaunch.ts';
 import { AgentScheduler } from './engine/runner.ts';
 import { housekeepAll } from './engine/housekeeping.ts';
+import { proofOfMind } from './proof/mind.ts';
 import { Copier } from './platform/copytrade.ts';
 import { PlatformJobs, applyAiSettings } from './platform/monitor.ts';
 import { setUsageDb, flushUsage } from './platform/usage.ts';
@@ -44,6 +45,9 @@ if (process.env.RUN_AGENTS !== '0') {
   const scheduler = new AgentScheduler({ db, market: liveMarket, trader: new RoutedTrader(makeTrader(db), privateTrader(db)), llm: ai, onTrade: copier.onTrade });
   const xLoop = new XLauncher(db, ai, publicBaseUrl);
   xLoop.start();
+  // Proof of Mind: fingerprints first (every decision references one); onchain commits only while the update is not off
+  const pom = proofOfMind(db, ai);
+  pom.start();
   scheduler.start();
   const jobs = new PlatformJobs(db);
   jobs.start(parseInt(process.env.PLATFORM_JOBS_MS ?? '60000'));
@@ -51,7 +55,7 @@ if (process.env.RUN_AGENTS !== '0') {
   const rec = setInterval(() => { try { copier.reconcile(); } catch { /* next round */ } }, 60_000);
   setTimeout(() => { try { copier.reconcile(); } catch { /* next round */ } }, 20_000);
   const stop = () => {
-    scheduler.stop(); jobs.stop(); xLoop.stop(); clearInterval(hk); clearInterval(rec); flushUsage(db); flushHelius(db);
+    scheduler.stop(); jobs.stop(); xLoop.stop(); pom.stop(); clearInterval(hk); clearInterval(rec); flushUsage(db); flushHelius(db);
     // let in-flight copies finish (max 10 s) so a restart does not drop a mirrored trade
     void Promise.race([copier.idle(), new Promise(r => setTimeout(r, 10_000))]).then(() => app.close()).then(() => process.exit(0));
   };

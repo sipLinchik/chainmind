@@ -173,7 +173,8 @@ export async function runAgentEconomy(db: DB, a: AgentRow, now = Date.now(), for
   const settleDue = force || !a.last_settle_at || now - a.last_settle_at >= s.periods.settleMinutes * 60_000;
   const payoutDue = force || !a.last_payout_at || now - a.last_payout_at >= s.periods.payoutMinutes * 60_000;
   if (settleDue) {
-    if (a.mint && hasExecutor()) steps.fees = await distributeAndBook(db, a).catch(e => `error: ${String(e).slice(0, 150)}`);
+    // the official $CHAINMIND trader has no fee sharing: the team sends 80% of the creator fees by hand
+    if (a.mint && hasExecutor() && !a.official) steps.fees = await distributeAndBook(db, a).catch(e => `error: ${String(e).slice(0, 150)}`);
     steps.profit = await settleProfit(db, a).catch(e => `error: ${String(e).slice(0, 150)}`);
     db.prepare('UPDATE agents SET last_settle_at = ? WHERE id = ?').run(now, a.id);
   }

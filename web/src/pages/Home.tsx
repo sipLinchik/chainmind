@@ -57,6 +57,8 @@ export default function Home() {
         }
       />
 
+      <TraderCard />
+
       {/* KPI row */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard featured label="Daily prize pool" value={toSol(prize.data?.poolLamports)} decimals={toSol(prize.data?.poolLamports) < 0.1 ? 4 : 2} suffix=" SOL" foot="Ends in" footValue={ends} icon={RiTrophyLine} delay={0} onClick={() => scrollTo("prize", "center")} />
@@ -107,6 +109,38 @@ export default function Home() {
 
       <VerifyModal open={verify} onClose={() => setVerify(false)} />
     </>
+  );
+}
+
+/* ------------------------------------------------------------ $CHAINMIND trader (hidden update) */
+function OfficialBadge() {
+  return <span className="bg-brand-btn inline-flex h-5 items-center gap-0.5 rounded-full px-2 text-[11px] font-semibold text-white"><RiFireLine className="size-3" />Official</span>;
+}
+
+/** Home card: $CHAINMIND has its own trader (only while the update is visible). */
+function TraderCard() {
+  const p = usePlatform();
+  const t = p?.chainmindTrader;
+  const ag = usePoll<any>(() => (t?.id ? api(`/v1/agents/${t.id}/onchain`) : Promise.resolve(null)), 60_000, [t?.id]);
+  if (!p?.features?.chainmindTrader || !t) return null;
+  const bank = ag.data?.balances?.bankTradable;
+  return (
+    <Card className="relative mb-3 overflow-hidden p-4 sm:p-5" delay={0}>
+      <span aria-hidden className="pointer-events-none absolute -top-20 right-[-3rem] size-[14rem] rounded-full bg-accent-200/50 blur-3xl dark:bg-accent-900/40" />
+      <div className="relative flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="bg-brand flex size-11 shrink-0 items-center justify-center rounded-2xl"><RiFireLine className="size-5 text-white" /></span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2"><h2 className="text-[16px] font-semibold tracking-[-0.01em]">$CHAINMIND has its own trader</h2><OfficialBadge /></div>
+            <p className="mt-0.5 text-[13px] text-text-secondary">80% of $CHAINMIND creator fees fund its bank. 80% of its profit buys back and burns $CHAINMIND.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {bank != null && <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-tile px-3 text-[13px] font-semibold tnum">Bank {solL(bank, 3)}</span>}
+          <PillBtn icon={RiArrowRightSLine} variant="brand" to="/trader">Open the trader</PillBtn>
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -167,11 +201,11 @@ export function Leaderboard({ compact = false }: { compact?: boolean }) {
         <ul className="mt-3 flex flex-col gap-1.5 md:hidden">
           {rows.map((a, i) => (
             <li key={a.id}>
-              <Link to={`/agent/${a.id}`} className={cx("cm-row flex items-center gap-2.5 rounded-2xl bg-tile p-2.5", !a.eligible && tab === "day" && "opacity-60")} style={{ animationDelay: `${200 + i * 40}ms` }}>
+              <Link to={a.official ? "/trader" : `/agent/${a.id}`} className={cx("cm-row flex items-center gap-2.5 rounded-2xl bg-tile p-2.5", !a.eligible && !a.official && tab === "day" && "opacity-60")} style={{ animationDelay: `${200 + i * 40}ms` }}>
                 <span className={cx("flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold", a.rank === 1 ? "bg-brand-btn text-white" : "bg-card text-text-secondary")}>{tab === "day" ? a.rank ?? "–" : i + 1}</span>
                 <AgentPic agent={a} size={32} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold">{a.name} <span className="text-[12px] font-medium text-text-tertiary">${a.ticker}</span></div>
+                  <div className="flex items-center gap-1.5 truncate font-semibold">{a.name} <span className="text-[12px] font-medium text-text-tertiary">${a.ticker}</span>{a.official && <OfficialBadge />}</div>
                   <div className="text-[12px] text-text-tertiary tnum">bank {solL(a.bankLamports)} · {a.trades} trades</div>
                 </div>
                 <Delta value={a.pnlPct} />
@@ -192,8 +226,8 @@ export function Leaderboard({ compact = false }: { compact?: boolean }) {
             </thead>
             <tbody>
               {rows.map((a, i) => (
-                <tr key={a.id} onClick={() => nav(`/agent/${a.id}`)}
-                  className={cx("cm-row group cursor-pointer text-[13px] transition-colors", !a.eligible && tab === "day" && "opacity-60")}
+                <tr key={a.id} onClick={() => nav(a.official ? "/trader" : `/agent/${a.id}`)}
+                  className={cx("cm-row group cursor-pointer text-[13px] transition-colors", !a.eligible && !a.official && tab === "day" && "opacity-60")}
                   style={{ animationDelay: `${380 + i * 40}ms` }}>
                   <td className="border-b border-line px-3 py-1.5 group-hover:bg-tile/60 group-last:border-0">
                     <span className={cx("flex size-6.5 items-center justify-center rounded-full text-[12px] font-bold tnum",
@@ -205,8 +239,8 @@ export function Leaderboard({ compact = false }: { compact?: boolean }) {
                     <div className="flex items-center gap-2.5">
                       <AgentPic agent={a} size={28} />
                       <div className="min-w-0 leading-[1.25]">
-                        <div className="flex items-center gap-1.5 font-semibold text-text-primary">{a.name}<span className="text-[12px] font-medium text-text-tertiary">${a.ticker}</span></div>
-                        <div className="flex items-center gap-1.5 text-[12px] text-text-tertiary"><LiveDot className="size-1.5" />live · launched {agoShort(a.launchedAt)} ago{!a.eligible && a.reason && tab === "day" && <span>· {a.reason}</span>}</div>
+                        <div className="flex items-center gap-1.5 font-semibold text-text-primary">{a.name}<span className="text-[12px] font-medium text-text-tertiary">${a.ticker}</span>{a.official && <OfficialBadge />}</div>
+                        <div className="flex items-center gap-1.5 text-[12px] text-text-tertiary"><LiveDot className="size-1.5" />live · launched {agoShort(a.launchedAt)} ago{a.official ? <span>· not in the daily prize</span> : !a.eligible && a.reason && tab === "day" && <span>· {a.reason}</span>}</div>
                       </div>
                     </div>
                   </td>

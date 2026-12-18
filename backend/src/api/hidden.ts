@@ -14,7 +14,7 @@ import { tierFor } from '../platform/token.ts';
 import { RoutedTrader, privateTrader } from '../engine/privateTrader.ts';
 import { makeTrader } from '../engine/trader.ts';
 import { rulesOf } from '../engine/runner.ts';
-import { XLauncher, claimXDraft } from '../platform/xlaunch.ts';
+import { XLauncher, claimXDraft, CLAIM_TTL_MS } from '../platform/xlaunch.ts';
 import { officialConfigured, X_PRICES } from '../data/xapi.ts';
 
 const js = (s: z.ZodType) => z.toJSONSchema(s, { target: 'draft-7', unrepresentable: 'any' }) as Record<string, unknown>;
@@ -135,14 +135,58 @@ export async function registerHidden(app: FastifyInstance, d: HiddenDeps) {
     if (!d.isAdmin(req)) throw new HttpError(401, 'admin login required');
     need(req, 'launchFromX');
     const conf = officialConfigured();
-    return { adapter: conf.read && conf.reply ? 'official' : 'stub', official: conf, prices: X_PRICES, settings: getSettings(db).xLaunch,
+    return { adapter: launcher.client().kind, official: conf, handle: launcher.handle(), prices: X_PRICES, settings: getSettings(db).xLaunch,
       mentions: db.prepare('SELECT * FROM x_mentions ORDER BY received_at DESC LIMIT 100').all() };
+  });
+
+  // Reply queue (twitterapi adapter): the server never posts to X. The agency relay (deploy/x-reply-relay.sh)
+  // takes pending replies, posts them with the project account and reports the reply id back.
+  const replyView = (r: { tweet_id: string; author_handle: string; reply_text: string; agent_id: string | null; reply_id: string | null; reply_error: string | null; received_at: number }) => ({
+    id: r.tweet_id, inReplyTo: r.tweet_id, authorHandle: r.author_handle, text: r.reply_text,
+    draftUrl: r.agent_id ? `${launcher.appUrl}/agent/${r.agent_id}` : null, status: r.reply_id ? 'sent' : r.reply_error ? 'failed' : 'pending',
+    replyId: r.reply_id, error: r.reply_error, receivedAt: r.received_at,
+  });
+  const RepliesQ = z.object({ status: z.enum(['pending', 'sent', 'failed', 'all']).default('pending') });
+  app.get('/v1/admin/x/replies', { schema: { tags: ['launch-from-x'], summary: 'Reply queue for the agency relay: pending = to be posted (text, tweet to answer, draft link)', security: adm, querystring: js(RepliesQ) } }, async (req) => {
+    if (!d.isAdmin(req)) throw new HttpError(401, 'admin login required');
+    const q = RepliesQ.parse(req.query ?? {});
+    const where = { pending: 'reply_id IS NULL AND reply_error IS NULL', sent: 'reply_id IS NOT NULL', failed: 'reply_id IS NULL AND reply_error IS NOT NULL', all: '1=1' }[q.status];
+    const rows = db.prepare(`SELECT * FROM x_mentions WHERE reply_mode = 'queue' AND ${where} ORDER BY received_at LIMIT 50`).all() as unknown as Parameters<typeof replyView>[0][];
+    return { replies: rows.map(replyView) };
+  });
+  const SentBody = z.object({ reply_id: z.string().regex(/^\d{1,25}$/) }).strict();
+  const FailBody = z.object({ error: z.string().min(1).max(200) }).strict();
+  const TweetP = z.object({ id: z.string().min(1).max(32) });
+  app.post('/v1/admin/x/replies/:id/sent', { schema: { tags: ['launch-from-x'], summary: 'Relay: the reply was posted (reply_id = id of our reply tweet)', security: adm, params: js(TweetP), body: js(SentBody) } }, async (req) => {
+    if (!d.isAdmin(req)) throw new HttpError(401, 'admin login required');
+    const { id } = TweetP.parse(req.params); const b = SentBody.parse(req.body);
+    const r = db.prepare("UPDATE x_mentions SET reply_id = ?, reply_error = NULL WHERE tweet_id = ? AND reply_mode = 'queue'").run(b.reply_id, id);
+    if (!r.changes) throw new HttpError(404, 'reply not found');
+    audit(db, 'admin', 'x.reply_sent', { id, replyId: b.reply_id });
+    return { ok: true };
+  });
+  app.post('/v1/admin/x/replies/:id/failed', { schema: { tags: ['launch-from-x'], summary: 'Relay: posting failed for good (the reply leaves the pending queue)', security: adm, params: js(TweetP), body: js(FailBody) } }, async (req) => {
+    if (!d.isAdmin(req)) throw new HttpError(401, 'admin login required');
+    const { id } = TweetP.parse(req.params); const b = FailBody.parse(req.body);
+    const r = db.prepare("UPDATE x_mentions SET reply_error = ? WHERE tweet_id = ? AND reply_mode = 'queue' AND reply_id IS NULL").run(b.error, id);
+    if (!r.changes) throw new HttpError(404, 'reply not found');
+    return { ok: true };
+  });
+
+  // The signed-in user's drafts made from their tweets (same X account), so "sign in at usechainmind.xyz" leads to them.
+  app.get('/v1/me/x-drafts', { schema: { tags: ['launch-from-x'], summary: 'Drafts created from your tweets that you can still confirm and launch', security: sec } }, async (req) => {
+    need(req, 'launchFromX');
+    const c = d.creatorOf(req);
+    if (!c.user?.x_id) return { drafts: [] };
+    const rows = db.prepare("SELECT id, name, ticker, x_author_handle, x_tweet_id, created_at FROM agents WHERE source = 'x' AND status = 'draft' AND x_author_id = ? AND created_at > ? AND (owner_user_id IS NULL OR owner_user_id = ?) ORDER BY created_at DESC LIMIT 10")
+      .all(c.user.x_id, Date.now() - CLAIM_TTL_MS, c.user.id) as unknown as { id: string; name: string; ticker: string; x_author_handle: string; x_tweet_id: string; created_at: number }[];
+    return { drafts: rows.map(r => ({ id: r.id, name: r.name, ticker: r.ticker, authorHandle: r.x_author_handle, tweetId: r.x_tweet_id, createdAt: r.created_at })) };
   });
   const MentionBody = z.object({ authorId: z.string().min(1).max(32), authorHandle: z.string().min(1).max(16), text: z.string().min(1).max(1000) }).strict();
   app.post('/v1/admin/x/mention', { schema: { tags: ['launch-from-x'], summary: 'Stub adapter only (no X keys): inject a test mention and process it now, exactly like a real one', security: adm, body: js(MentionBody) } }, async (req) => {
     if (!d.isAdmin(req)) throw new HttpError(401, 'admin login required');
     need(req, 'launchFromX');
-    if (launcher.client().kind !== 'stub') throw new HttpError(409, 'X keys are configured: post a real tweet instead');
+    if (launcher.client().kind === 'official') throw new HttpError(409, 'X keys are configured: post a real tweet instead');
     const b = MentionBody.parse(req.body);
     const id = `stub${Date.now()}`;
     db.prepare("INSERT INTO x_mentions (tweet_id, author_id, author_handle, text, created_at, received_at, origin, status) VALUES (?,?,?,?,?,?,'stub','new')").run(id, b.authorId, b.authorHandle, b.text, Date.now(), Date.now());
@@ -154,7 +198,7 @@ export async function registerHidden(app: FastifyInstance, d: HiddenDeps) {
   app.post('/v1/admin/x/link', { schema: { tags: ['launch-from-x'], summary: 'Stub adapter only: link a test X account to a user (Privy does this for real users)', security: adm, body: js(LinkBody) } }, async (req) => {
     if (!d.isAdmin(req)) throw new HttpError(401, 'admin login required');
     need(req, 'launchFromX');
-    if (launcher.client().kind !== 'stub') throw new HttpError(409, 'X keys are configured: users link X through Privy');
+    if (launcher.client().kind === 'official') throw new HttpError(409, 'X keys are configured: users link X through Privy');
     const b = LinkBody.parse(req.body);
     const r = db.prepare('UPDATE users SET x_id = ?, x_handle = ? WHERE wallet = ?').run(b.xId, b.xHandle, b.wallet);
     if (!r.changes) throw new HttpError(404, 'user not found');

@@ -28,6 +28,7 @@ import { snapshotAll } from '../platform/leaderboard.ts';
 import { buyToken, quoteBuy, solBalance, transferSol } from '../chain/wallet.ts';
 import { explorerTx } from '../chain/conn.ts';
 import { visibleFor, hasAdminSession } from '../platform/features.ts';
+import { officialAgent, officialInfo, officialAddresses, createOfficialTrader, OFFICIAL_NAME, OFFICIAL_TICKER, OFFICIAL_STRATEGY } from '../services/official.ts';
 
 const js = (s: z.ZodType) => z.toJSONSchema(s, { target: 'draft-7', unrepresentable: 'any' }) as Record<string, unknown>;
 const lamports = z.coerce.number().int().positive().max(1e15);
@@ -208,7 +209,7 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
   /** Sends the starting bank from a portfolio wallet to the agent deposit address (after launch). */
   app.post('/v1/agents/:id/fund', { schema: { tags: ['agents'], summary: 'Top up an agent bank from a portfolio wallet (anyone can fund any agent)', security: sec, params: js(IdP), body: js(LaunchBody) } }, async (req) => {
     const u = userOf(req); sensitiveLimiter.take(`fund:${u.id}`);
-    const a = mustLive(IdP.parse(req.params).id);
+    const a = mustLive(req, IdP.parse(req.params).id);
     const b = LaunchBody.parse(req.body);
     return fundAgent(u, a, b.walletId, BigInt(b.bankLamports), false);
   });
@@ -225,19 +226,21 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
       throw new HttpError(502, `funding failed: ${String((e as Error).message).slice(0, 160)}`);
     }
   }
-  const mustLive = (id: string): AgentRow => { const a = getAgent(db, id); if (!a || a.hidden || a.status !== 'live' || a.mode === 'private') throw new HttpError(404, 'agent is not live'); return a; };
+  /** hidden agents are not found; the official $CHAINMIND trader follows its update switch instead */
+  const shown = (req: FastifyRequest, a: AgentRow | undefined): a is AgentRow => !!a && (a.official ? visibleFor(db, req).chainmindTrader : !a.hidden);
+  const mustLive = (req: FastifyRequest, id: string): AgentRow => { const a = getAgent(db, id); if (!shown(req, a) || a.status !== 'live' || a.mode === 'private') throw new HttpError(404, 'agent is not live'); return a; };
 
   const BuyCoin = z.object({ walletId: z.string().min(1).max(64), lamports, slippageBps: z.number().int().min(10).max(5000).default(1000) }).strict();
   app.post('/v1/agents/:id/buy', { schema: { tags: ['agents'], summary: 'Buy the agent coin from a portfolio wallet', security: sec, params: js(IdP), body: js(BuyCoin) } }, async (req) => {
     const u = userOf(req); sensitiveLimiter.take(`buyc:${u.id}`);
-    const a = mustLive(IdP.parse(req.params).id);
+    const a = mustLive(req, IdP.parse(req.params).id);
     if (!a.mint) throw new HttpError(409, 'this agent has no coin');
     const b = BuyCoin.parse(req.body);
     return swapFromWallet(u, b.walletId, a.mint, BigInt(b.lamports), b.slippageBps, 'buy_coin');
   });
   app.get('/v1/agents/:id/economy', { schema: { tags: ['agents'], summary: 'Fee distributions, profit shares, buybacks/burns or holder payouts', params: js(IdP) } }, async (req) => {
     const a = getAgent(db, IdP.parse(req.params).id);
-    if (!a || a.hidden) throw new HttpError(404, 'agent not found');
+    if (!shown(req, a)) throw new HttpError(404, 'agent not found');
     return { mode: a.mode, events: economyView(db, a.id), copiers: (db.prepare("SELECT COUNT(*) n FROM copies WHERE agent_id = ? AND status = 'active'").get(a.id) as { n: number }).n };
   });
 
@@ -310,7 +313,30 @@ export async function registerPlatform(app: FastifyInstance, deps: PlatformDeps)
       },
       economics: { fees: s.fees, profitShareBps: s.profitShareBps, platformSplit: s.platformSplit, periods: s.periods, minStartBankLamports: s.agents.minStartBankLamports, launchFeeLamports: s.agents.launchFeeLamports, leaderboard: s.leaderboard,
         ...(visibleFor(db, req).forkRoyalties ? { forkRoyaltyBps: s.forkRoyaltyBps } : {}) },
+      // hidden update "$CHAINMIND trader": the official agent (navbar tab, home card, docs)
+      ...(visibleFor(db, req).chainmindTrader ? { chainmindTrader: officialPublic() } : {}),
     };
+  });
+  function officialPublic() {
+    const a = officialAgent(db);
+    if (a?.status === 'live') return { id: a.id, name: a.name, ticker: a.ticker, ...officialInfo(db, a), agentAccount: a.agent_pda };
+    const ca = getSettings(db).platformTokenCa;
+    return ca ? { id: null, name: OFFICIAL_NAME, ticker: OFFICIAL_TICKER, ...officialAddresses(ca), agentAccount: officialAddresses(ca).agent } : null;
+  }
+
+  // ------------------------------------------------------------------ $CHAINMIND trader (admin)
+  const OfficialBody = z.object({ dryRun: z.boolean().default(false), strategy: z.string().min(20).max(1500).optional() }).strict();
+  app.get('/v1/admin/chainmind-trader', { schema: { tags: ['chainmind-trader'], summary: '$CHAINMIND trader (admin): addresses, state, strategy', security: adm } }, async (req) => {
+    adminActor(req);
+    const a = officialAgent(db);
+    const ca = getSettings(db).platformTokenCa;
+    return { addresses: ca ? officialAddresses(ca) : null, agent: a ? { id: a.id, status: a.status, runState: a.run_state, hidden: !!a.hidden, error: a.error, launch: JSON.parse(a.launch_json) } : null,
+      feature: getSettings(db).hiddenFeatures.chainmindTrader, minBankLamports: getSettings(db).chainmindTrader.minBankLamports, strategy: a?.strategy_text ?? OFFICIAL_STRATEGY };
+  });
+  app.post('/v1/admin/chainmind-trader', { schema: { tags: ['chainmind-trader'], summary: '$CHAINMIND trader (admin): compile the strategy (dryRun) or create the agent onchain (id = $CHAINMIND mint, burn, 80% profit share). Idempotent.', security: adm, body: { type: 'object', additionalProperties: true } } }, async (req) => {
+    const actor = adminActor(req);
+    const b = OfficialBody.parse(req.body ?? {});
+    return createOfficialTrader(db, ai, actor, b);
   });
 
   // ------------------------------------------------------------------ admin

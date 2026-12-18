@@ -138,7 +138,8 @@ const DEFAULT_RANGES: AreaRange[] = [
 
 const compactNumber = (n: number) =>
   // Chainmind: SOL values are small, keep one decimal under 10
-  n >= 1000 ? `${Math.round(n / 100) / 10}K`.replace(".0K", "K") : n > 0 && n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n));
+  // (and up to 3 significant digits below 1, else every tick of a 0.03 SOL chart reads "0")
+  n >= 1000 ? `${Math.round(n / 100) / 10}K`.replace(".0K", "K") : n > 0 && n < 1 ? String(+n.toPrecision(2)) : n > 0 && n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n));
 
 export function AreaChartCard({
   variant = "stacked",

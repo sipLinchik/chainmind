@@ -137,6 +137,18 @@ export class ChainTrader implements Trader {
   async buy(a: AgentRow, mint: string, lamports: bigint, slippageBps: number, maxAmountIn: bigint): Promise<Fill> {
     const id = new PublicKey(a.mint ?? a.id);
     const m = new PublicKey(mint);
+    // %-of-bank rules: the program caps the spend at bank * maxTradeBps (bank = vault lamports + WSOL, measured
+    // in the swap). The pump spend cap (size + slippage + reserve) would exceed it and the buy reverts with
+    // TradeTooLarge (6012): cap it here, the real spend (size + ~1.25% fees) stays below.
+    if (maxAmountIn <= 0n) {
+      const bps = Number((JSON.parse(a.compile_json) as { onchain?: { maxTradeBps?: number } }).onchain?.maxTradeBps ?? 0);
+      if (bps > 0) {
+        const pdas = cm.agentPdas(programId(), id);
+        const [v, w] = await Promise.all([conn().getBalance(pdas.vault), conn().getBalance(cm.ata(pdas.vault, cm.WSOL_MINT)).catch(() => 0)]);
+        // the bank pays the rent of new token accounts (up to ~0.004 SOL) just before the swap measures it
+        maxAmountIn = (BigInt(Math.max(0, v + w - 4_000_000)) * BigInt(bps)) / 10_000n;
+      }
+    }
     const built = (await onPumpCurve(m))
       ? await pumpBuy(id, m, lamports, slippageBps / 100, maxAmountIn)
       : await jupiterSwap(id, 'buy', m, await tokenProgramOf(m), lamports, slippageBps);

@@ -12,7 +12,8 @@ import { trackApi } from '../platform/usage.ts';
 
 export interface XMention { id: string; authorId: string; authorHandle: string; text: string; createdAt: number }
 export interface XClient {
-  kind: 'official' | 'stub';
+  /** twitterapi: read through twitterapi.io; replies are queued for the agency relay (the server never posts) */
+  kind: 'official' | 'stub' | 'twitterapi';
   /** Mentions of the project account newer than sinceId (oldest first). */
   mentions(sinceId: string | null): Promise<XMention[]>;
   /** Reply to a tweet that mentioned us. Returns the id of the reply. */
@@ -72,6 +73,39 @@ export function stubX(take: () => XMention[]): XClient {
     async reply(_inReplyTo, text) { return { id: `stub-${Date.now()}-${++n}`, costUsd: hasUrl(text) ? X_PRICES.postWithUrl : X_PRICES.summonedReply }; },
   };
 }
+
+// ------------------------------------------------- twitterapi.io (read only), replies go to a queue
+// GET /twitter/user/mentions?userName=&sinceTime=<unix s>, header X-API-Key. Newest first, 20 per page.
+interface TaTweet { id: string; text: string; createdAt: string; retweeted_tweet?: unknown; author?: { id: string; userName: string } }
+export function twitterapiX(handle: string, since: () => number): XClient {
+  return {
+    kind: 'twitterapi',
+    async mentions() {
+      const sinceTime = since();
+      const out: XMention[] = [];
+      let cursor = '';
+      for (let page = 0; page < 5; page++) {
+        const q = new URLSearchParams({ userName: handle.replace(/^@/, ''), sinceTime: String(sinceTime) });
+        if (cursor) q.set('cursor', cursor);
+        const r = await fetch(`https://api.twitterapi.io/twitter/user/mentions?${q}`, { headers: { 'X-API-Key': env('TWITTERAPI_IO_KEY') }, signal: AbortSignal.timeout(20_000) });
+        const j = await r.json().catch(() => ({})) as { status?: string; msg?: string; tweets?: TaTweet[]; has_next_page?: boolean; next_cursor?: string };
+        trackApi('twitterapi_io', 1, { error: !r.ok || j.status !== 'success', costUsd: (j.tweets?.length ?? 0) * 0.00015 });
+        if (!r.ok || j.status !== 'success') throw new Error(`twitterapi_mentions_${r.status}: ${(j.msg ?? '').slice(0, 120)}`);
+        for (const t of j.tweets ?? []) {
+          if (!t.author || t.retweeted_tweet) continue;
+          out.push({ id: t.id, authorId: t.author.id, authorHandle: t.author.userName, text: t.text, createdAt: Date.parse(t.createdAt) || Date.now() });
+        }
+        if (!j.has_next_page || !j.next_cursor || !(j.tweets ?? []).length) break;
+        cursor = j.next_cursor;
+      }
+      const seen = new Set<string>();
+      return out.filter(m => (seen.has(m.id) ? false : (seen.add(m.id), true))).sort((a, b) => a.createdAt - b.createdAt);
+    },
+    // the server never posts to X: the reply is queued (GET /v1/admin/x/replies) and posted by the agency relay
+    async reply(_inReplyTo, text) { return { id: '', costUsd: hasUrl(text) ? X_PRICES.postWithUrl : X_PRICES.summonedReply }; },
+  };
+}
+export function twitterapiConfigured(): boolean { return !!env('TWITTERAPI_IO_KEY'); }
 
 export function officialConfigured(): { read: boolean; reply: boolean } {
   return { read: !!(env('X_BEARER_TOKEN') && env('X_ACCOUNT_ID')), reply: !!(env('X_API_KEY') && env('X_API_SECRET') && env('X_ACCESS_TOKEN') && env('X_ACCESS_SECRET')) };

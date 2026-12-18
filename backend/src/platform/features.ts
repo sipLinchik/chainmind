@@ -11,11 +11,11 @@ import type { Settings } from './settings.ts';
 import { HttpError } from '../services/agents.ts';
 
 export type FeatureKey = keyof Settings['hiddenFeatures'];
-export const FEATURES: FeatureKey[] = ['launchFromX', 'forkRoyalties', 'privateAgents'];
+export const FEATURES: FeatureKey[] = ['launchFromX', 'forkRoyalties', 'privateAgents', 'chainmindTrader', 'proofOfMind'];
 /** OpenAPI tag of every route that belongs to a hidden update. */
-export const FEATURE_TAGS: Record<FeatureKey, string> = { launchFromX: 'launch-from-x', forkRoyalties: 'forks', privateAgents: 'private-agents' };
+export const FEATURE_TAGS: Record<FeatureKey, string> = { launchFromX: 'launch-from-x', forkRoyalties: 'forks', privateAgents: 'private-agents', chainmindTrader: 'chainmind-trader', proofOfMind: 'proof-of-mind' };
 export type Visible = Record<FeatureKey, boolean>;
-export const NONE: Visible = { launchFromX: false, forkRoyalties: false, privateAgents: false };
+export const NONE: Visible = { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false };
 
 const isAdminToken = (t: string | null | undefined) => !!t && ((!!config.adminToken && t === config.adminToken) || readSession(t)?.kind === 'admin');
 
@@ -29,7 +29,8 @@ export function hasAdminSession(req: FastifyRequest): boolean {
 export function visibleFor(db: DB, req: FastifyRequest | null): Visible {
   const s = getSettings(db);
   const admin = req ? hasAdminSession(req) : false;
-  return { launchFromX: featureVisible(s, 'launchFromX', admin), forkRoyalties: featureVisible(s, 'forkRoyalties', admin), privateAgents: featureVisible(s, 'privateAgents', admin) };
+  return { launchFromX: featureVisible(s, 'launchFromX', admin), forkRoyalties: featureVisible(s, 'forkRoyalties', admin), privateAgents: featureVisible(s, 'privateAgents', admin),
+    chainmindTrader: featureVisible(s, 'chainmindTrader', admin), proofOfMind: featureVisible(s, 'proofOfMind', admin) };
 }
 
 /** Same answer as an unknown route when the update is hidden for this request. */

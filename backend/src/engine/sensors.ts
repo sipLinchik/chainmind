@@ -36,12 +36,23 @@ export function parseSensorAnswer(raw: string): 'yes' | 'no' {
   return m && m[1].toLowerCase() === 'yes' ? 'yes' : 'no';
 }
 
+/** Call parameters of every sensor call (part of the Proof of Mind fingerprint). */
+export const SENSOR_PARAMS = { temperature: 0, maxTokens: 400, responseFormat: 'json_object', timeoutMs: 25_000 } as const;
+
 export async function runSensor(llm: LlmClient, s: Sensor, snap: TokenSnapshot, tweet?: Tweet): Promise<SensorAnswer> {
-  if (!llm.available()) return 'unavailable';
-  if (SENSORS[s.id]?.needs === 'tweet' && !tweet) return 'no';
+  return (await runSensorDetailed(llm, s, snap, tweet)).answer;
+}
+
+/** The answer plus what the model actually returned (Proof of Mind records both with every decision). */
+export async function runSensorDetailed(llm: LlmClient, s: Sensor, snap: TokenSnapshot, tweet?: Tweet): Promise<{ sensor: string; topic: string | null; model: string | null; answer: SensorAnswer; raw: string | null; error?: string }> {
+  const model = (llm as { resolve?: (m: string) => string }).resolve?.(ROLE_SENSOR) ?? null;
+  const base = { sensor: s.id, topic: s.topic ?? null, model };
+  if (!llm.available()) return { ...base, answer: 'unavailable', raw: null, error: 'ai_unavailable' };
+  if (SENSORS[s.id]?.needs === 'tweet' && !tweet) return { ...base, answer: 'no', raw: null, error: 'no_tweet' };
   try {
-    return parseSensorAnswer(await llm.complete(ROLE_SENSOR, sensorMessages(s, snap, tweet), { json: true, maxTokens: 400, timeoutMs: 25_000 }));
-  } catch {
-    return 'unavailable';
+    const raw = await llm.complete(ROLE_SENSOR, sensorMessages(s, snap, tweet), { json: true, maxTokens: SENSOR_PARAMS.maxTokens, timeoutMs: SENSOR_PARAMS.timeoutMs });
+    return { ...base, answer: parseSensorAnswer(raw), raw: raw.slice(0, 500) };
+  } catch (e) {
+    return { ...base, answer: 'unavailable', raw: null, error: String((e as Error)?.message ?? e).slice(0, 80) };
   }
 }

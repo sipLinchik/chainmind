@@ -60,7 +60,7 @@ test('off: hidden updates are invisible in the API, OpenAPI, docs and agent data
   const admin = await adminLogin(app);
 
   const p = (await app.inject({ method: 'GET', url: '/v1/platform', headers: H(admin) })).json();
-  assert.deepEqual(p.features, { launchFromX: false, forkRoyalties: false, privateAgents: false }, 'off even for the admin');
+  assert.deepEqual(p.features, { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false }, 'off even for the admin');
 
   const unknown = await app.inject({ method: 'POST', url: '/v1/agents/orig/nonexistent', headers: H(user), payload: {} });
   for (const [m, u] of [['POST', '/v1/agents/orig/fork'], ['GET', '/v1/agents/orig/tree'], ['GET', '/v1/private/limits'], ['POST', '/v1/agents/orig/stop'], ['POST', '/v1/agents/orig/claim']] as const) {
@@ -99,8 +99,8 @@ test('admin-only: visible to an admin session (header next to the user session),
   set(db, { forkRoyalties: 'admin', privateAgents: 'admin', launchFromX: 'admin' });
   const user = await login(app, Keypair.generate());
   const admin = await adminLogin(app);
-  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user) })).json().features, { launchFromX: false, forkRoyalties: false, privateAgents: false });
-  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user, admin) })).json().features, { launchFromX: true, forkRoyalties: true, privateAgents: true });
+  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user) })).json().features, { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false });
+  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user, admin) })).json().features, { launchFromX: true, forkRoyalties: true, privateAgents: true, chainmindTrader: false, proofOfMind: false });
   assert.equal((await app.inject({ method: 'GET', url: '/v1/agents/orig/tree', headers: H(user) })).statusCode, 404);
   assert.equal((await app.inject({ method: 'GET', url: '/v1/agents/orig/tree', headers: H(user, admin) })).statusCode, 200);
   const pub = (await app.inject({ method: 'GET', url: '/docs/json' })).json();
@@ -208,8 +208,8 @@ test('launch from X: tweet -> draft (creator = tweet author) -> reply with link 
   const row = m.json();
   assert.equal(row.status, 'draft');
   assert.equal(row.reply_mode, 'stub');
-  assert.match(row.reply_text, /^Your agent \$ALICE is ready\. Check how we understood the strategy and launch it: https:\/\/app\.usechainmind\.xyz\/agent\/\w+$/);
-  assert.equal(row.reply_cost_usd, 0.2);
+  assert.equal(row.reply_text, "your trader $ALICE is ready. sign in at usechainmind.xyz with this X account to confirm and launch.");
+  assert.equal(row.reply_cost_usd, 0.01);
   const id = row.agent_id;
   // the draft is visible only while the update is visible
   assert.equal((await app.inject({ method: 'GET', url: `/v1/agents/${id}` })).statusCode, 404);
@@ -229,12 +229,57 @@ test('launch from X: tweet -> draft (creator = tweet author) -> reply with link 
   assert.equal(c3.statusCode, 200, c3.body);
   assert.equal(c3.json().creatorWallet, kp.publicKey.toBase58());
   assert.equal(c3.json().x.claimed, true);
-  // a bad tweet: one hint reply, no draft
+  // a bad tweet: no reply, no draft
   const bad = (await app.inject({ method: 'POST', url: '/v1/admin/x/mention', headers: H(admin), payload: { authorId: '9', authorHandle: 'eve', text: '@chainmind make me rich' } })).json();
-  assert.equal(bad.status, 'ignored'); assert.match(bad.reply_text, /add a ticker/); assert.equal(bad.reply_cost_usd, 0.01);
+  assert.equal(bad.status, "ignored"); assert.equal(bad.note, "add a ticker like $ABC"); assert.equal(bad.reply_text, null);
   // per-author daily limit (3)
   for (let i = 0; i < 4; i++) await app.inject({ method: 'POST', url: '/v1/admin/x/mention', headers: H(admin), payload: { authorId: '5', authorHandle: 'spam', text: `@chainmind $SP${i} snipe new pump.fun coins with 0.1 SOL per trade` } });
   assert.equal((db.prepare("SELECT COUNT(*) n FROM x_mentions WHERE author_id = '5' AND status = 'draft'").get() as { n: number }).n, 3);
+  await app.close();
+});
+
+test('launch from X via twitterapi.io: real mention -> draft -> queued reply -> relay marks sent', async () => {
+  const db = openDb(':memory:');
+  const app = await buildServer({ db, llm: noLlm, publicBaseUrl: 'https://api.usechainmind.xyz' });
+  const admin = await adminLogin(app);
+  set(db, { launchFromX: 'admin' });
+  const realFetch = globalThis.fetch;
+  process.env.TWITTERAPI_IO_KEY = 'test'; process.env.X_TEST_AUTHOR_IDS = '4242';
+  const now = new Date().toUTCString().replace('GMT', '+0000');
+  const tweets = [
+    { id: '1001', text: '@usechainmindxyz $QQQ snipe new pump.fun coins where top 10 hold less than 30%, 0.1 SOL per trade', createdAt: now, author: { id: '4242', userName: 'tester' } },
+    { id: '1002', text: '@usechainmindxyz $NOPE snipe new pump.fun coins, 0.1 SOL per trade', createdAt: now, author: { id: '99', userName: 'stranger' } },
+    { id: '1003', text: '@usechainmindxyz scam', createdAt: now, author: { id: '4242', userName: 'tester' } },
+  ];
+  let calls = 0;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).startsWith('https://api.twitterapi.io/')) { calls++; assert.match(String(u), /userName=usechainmindxyz/); return new Response(JSON.stringify({ status: 'success', msg: 'success', tweets, has_next_page: false })); }
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { XLauncher } = await import('../src/platform/xlaunch.ts');
+    const l = new XLauncher(db, noLlm, 'https://api.usechainmind.xyz');
+    assert.equal(l.client().kind, 'twitterapi');
+    await l.tick(); await l.tick();
+    assert.equal(calls, 2);
+    const st = (id: string) => db.prepare('SELECT status, note FROM x_mentions WHERE tweet_id = ?').get(id) as { status: string; note: string | null };
+    assert.equal(st('1001').status, 'draft'); assert.equal(st('1002').note, 'admin-only stage'); assert.equal(st('1003').status, 'ignored');
+    const q = (await app.inject({ method: 'GET', url: '/v1/admin/x/replies?status=pending', headers: H(admin) })).json();
+    assert.equal(q.replies.length, 1);
+    assert.equal(q.replies[0].inReplyTo, '1001');
+    assert.equal(q.replies[0].text, 'your trader $QQQ is ready. sign in at usechainmind.xyz with this X account to confirm and launch.');
+    assert.match(q.replies[0].draftUrl, /^https:\/\/app\.usechainmind\.xyz\/agent\/\w+$/);
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/admin/x/replies' })).statusCode, 401);
+    assert.equal((await app.inject({ method: 'POST', url: '/v1/admin/x/replies/1001/sent', headers: H(admin), payload: { reply_id: '5550001' } })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/admin/x/replies?status=pending', headers: H(admin) })).json().replies.length, 0);
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/admin/x/replies?status=sent', headers: H(admin) })).json().replies[0].replyId, '5550001');
+    // the author sees the draft after signing in with the same X account
+    set(db, { launchFromX: 'on' });
+    const kp = Keypair.generate(); const user = await login(app, kp);
+    await app.inject({ method: 'POST', url: '/v1/admin/x/link', headers: H(admin), payload: { wallet: kp.publicKey.toBase58(), xId: '4242', xHandle: 'tester' } });
+    const dr = (await app.inject({ method: 'GET', url: '/v1/me/x-drafts', headers: H(user) })).json();
+    assert.equal(dr.drafts.length, 1); assert.equal(dr.drafts[0].ticker, 'QQQ');
+  } finally { globalThis.fetch = realFetch; delete process.env.TWITTERAPI_IO_KEY; delete process.env.X_TEST_AUTHOR_IDS; }
   await app.close();
 });
 
@@ -249,6 +294,9 @@ test('tweet parser cases', () => {
   if (!('error' in r)) { assert.equal(r.ticker, 'DOG'); assert.equal(r.mode, 'burn'); assert.equal(r.strategy, 'snipe new pump.fun coins where top 10 below 30%'); }
   assert.deepEqual(parseLaunchTweet('@chainmind hello', 'chainmind'), { error: 'add a ticker like $ABC' });
   assert.deepEqual(parseLaunchTweet('@chainmind $X go', 'chainmind'), { error: 'describe the strategy in plain words after the ticker' });
+  assert.deepEqual(parseLaunchTweet('@usechainmindxyz $PEPE to the moon lfg guys', 'usechainmindxyz'), { error: 'no trading words in the strategy' });
+  assert.deepEqual(parseLaunchTweet('@usechainmindxyz $CHAINMIND buy the dip and hold', 'usechainmindxyz'), { error: 'platform ticker' });
+  assert.ok(!('error' in parseLaunchTweet('@usechainmindxyz $CAT buy coins with rising volume, take profit 2x', 'usechainmindxyz')));
   // OAuth 1.0a: example from the X developer docs (creating a signature)
   const h = oauth1Header('POST', 'https://api.x.com/1.1/statuses/update.json?include_entities=true',
     { key: 'xvz1evFS4wEEPTGEFPHBog', secret: 'kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw', token: '370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb', tokenSecret: 'LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE' },
@@ -259,7 +307,7 @@ test('tweet parser cases', () => {
 
 test('OpenAPI filter keeps visible paths only', () => {
   const doc = { paths: { '/a': { get: { tags: ['agents'] } }, '/f': { post: { tags: ['forks'] } }, '/m': { get: { tags: ['agents'] }, post: { tags: ['private-agents'] } } }, tags: [{ name: 'agents' }, { name: 'forks' }, { name: 'private-agents' }] };
-  const out = filterOpenApi(doc, { forkRoyalties: false, privateAgents: false, launchFromX: false });
+  const out = filterOpenApi(doc, { forkRoyalties: false, privateAgents: false, launchFromX: false, chainmindTrader: false, proofOfMind: false });
   assert.deepEqual(Object.keys(out.paths), ['/a', '/m']);
   assert.deepEqual(Object.keys(out.paths['/m']), ['get']);
   assert.deepEqual(out.tags, [{ name: 'agents' }]);

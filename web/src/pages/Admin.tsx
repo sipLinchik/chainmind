@@ -173,12 +173,14 @@ const LABELS: Record<string, string> = {
   fees: "Creator fees split for new agents", profitShareBps: "Share of profit above the high-water mark (by coin mode)", platformSplit: "Platform share split",
   periods: "Periods", holders: "Holders mode (dust filter)", leaderboard: "Leaderboard thresholds", agents: "Agents", hiddenFeatures: "Hidden updates",
   forkRoyaltyBps: "Fork & royalties: share of the fork creator fees to the original author (taken from the bank share)", privateAgentFeeBps: "Private agents: fee on each trade (platform token buyback)", xLaunch: "Launch from X", ai: "AI (provider, models, limits)", network: "Network priority fees (micro-lamports per compute unit)", x: "X data (twitterapi.io)", copytrade: "Copy trading", alerts: "Alerts", apiCostUsd: "API cost per call (USD, for the spend estimate)",
+  chainmindTrader: "$CHAINMIND trader: starts trading once its bank holds at least",
+  proofOfMind: "Proof of Mind: decisions go onchain as one Merkle root per agent every",
   helius: "Helius credits: daily budget (hard stop, 0 = Helius off; RPC uses free endpoints first) and alert at % of it",
 };
 const sel = (v: string, onChange: (v: string) => void, opts: [string, string][]) => <select className={field} value={v} onChange={(e) => onChange(e.target.value)}>{opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>;
 function Field({ k, v, onChange }: { k: string; v: any; onChange: (v: any) => void }) {
   const lab = (x: ReactNode) => <span className="mb-1 block text-[12px] font-semibold text-text-secondary">{x}</span>;
-  if (k === "launchFromX" || k === "forkRoyalties" || k === "privateAgents") return <label>{lab(k)}{sel(v, onChange, [["off", "off"], ["admin", "visible to admin only"], ["on", "on"]])}</label>;
+  if (typeof v === "string" && (k === "launchFromX" || k === "forkRoyalties" || k === "privateAgents" || k === "chainmindTrader" || k === "proofOfMind")) return <label>{lab(k)}{sel(v, onChange, [["off", "off"], ["admin", "visible to admin only"], ["on", "on"]])}</label>;
   if (k === "provider") return <label>{lab("AI provider")}{sel(v, onChange, [["env", "server default (AI_PROVIDER)"], ["proxy", "proxy (OpenAI-compatible)"], ["anthropic", "Anthropic"]])}</label>;
   if (v && typeof v === "object") return <JsonField k={k} v={v} onChange={onChange} />;
   if (typeof v === "boolean") return <label>{lab(k)}{sel(String(v), (x) => onChange(x === "true"), [["true", "yes"], ["false", "no"]])}</label>;

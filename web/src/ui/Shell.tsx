@@ -20,8 +20,14 @@ const NAV = [
   { to: "/portfolio", label: "Portfolio" },
   { to: "/copy", label: "Copy" },
 ];
+/** Main nav + the "$CHAINMIND trader" tab while that update is visible (off: no tab at all). */
+function useNav(): { to: string; label: string; end?: boolean; official?: boolean }[] {
+  const p = usePlatform();
+  return p?.features?.chainmindTrader ? [...NAV, { to: "/trader", label: "$CHAINMIND trader", official: true }] : NAV;
+}
 
 function NavPills({ onNavigate }: { onNavigate?: () => void }) {
+  const NAV = useNav();
   const loc = useLocation();
   const listRef = useRef<HTMLDivElement>(null);
   const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
@@ -51,7 +57,7 @@ function NavPills({ onNavigate }: { onNavigate?: () => void }) {
             )
           }
         >
-          {n.label}
+          {n.official && <RiFireLine aria-hidden className="mr-1 size-3.5 text-accent-600" />}{n.label}
         </NavLink>
       ))}
       <a href={DOCS_URL} target="_blank" rel="noreferrer" className="relative z-[1] flex h-8 items-center rounded-full px-3 text-[13px] font-semibold text-text-secondary transition-colors hover:text-text-primary">
@@ -134,6 +140,8 @@ function WalletMenu() {
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
   const { me, logout, mode, linkX } = useAuth();
+  // Admin link only for a server-checked admin session (/v1/platform admin); /admin itself stays open by direct URL
+  const isAdmin = !!usePlatform()?.admin;
   if (!me) return null;
   const go = (to: string) => { setOpen(false); nav(to); };
   const tier = me.tier?.tier?.name ?? "Base";
@@ -155,7 +163,7 @@ function WalletMenu() {
           {mode === "privy" && !me.xHandle && linkX && <DropdownItem onSelect={() => { setOpen(false); linkX(); }}><XIcon className="size-4 text-foreground-icon-secondary" />Link X account</DropdownItem>}
         </DropdownGroup>
         <DropdownDivider />
-        <DropdownItem onSelect={() => go("/admin")}><RiShieldKeyholeLine className="size-4 text-foreground-icon-secondary" />Admin</DropdownItem>
+        {isAdmin && <DropdownItem onSelect={() => go("/admin")}><RiShieldKeyholeLine className="size-4 text-foreground-icon-secondary" />Admin</DropdownItem>}
         <DropdownItem onSelect={() => { setOpen(false); logout(); }}><RiLogoutBoxRLine className="size-4 text-foreground-icon-secondary" />Sign out</DropdownItem>
       </DropdownPopover>
     </Dropdown>
@@ -175,6 +183,8 @@ function SignInBtn({ className }: { className?: string }) {
 function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { me, logout, mode, linkX } = useAuth();
   const links = useLinks();
+  const isAdmin = !!usePlatform()?.admin; // see WalletMenu
+  const NAV = useNav();
   return (
     <div className={cx("fixed inset-0 z-50 lg:hidden", open ? "pointer-events-auto" : "pointer-events-none")} aria-hidden={!open}>
       <div className={cx("absolute inset-0 bg-[#0f0a18]/30 backdrop-blur-[2px] transition-opacity duration-200", open ? "opacity-100" : "opacity-0")} onClick={onClose} />
@@ -184,10 +194,10 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
           <button className={cx(roundBtn, "bg-tile")} aria-label="Close menu" onClick={onClose}><RiCloseLine className="size-4" /></button>
         </div>
         <div className="flex flex-col">
-          {[...NAV, { to: "/admin", label: "Admin" }].map((n) => (
+          {[...NAV, ...(isAdmin ? [{ to: "/admin", label: "Admin" }] : [])].map((n) => (
             <NavLink key={n.to} to={n.to} end={(n as any).end} onClick={onClose}
               className={({ isActive }) => cx("flex h-9 items-center rounded-2xl px-3 text-[14px] font-semibold", isActive ? "bg-nav-active text-nav-active-text" : "text-text-primary hover:bg-tile")}>
-              {n.label}
+              {(n as any).official && <RiFireLine aria-hidden className="mr-1.5 size-4 text-accent-600" />}{n.label}
             </NavLink>
           ))}
           {links.buyUrl && <a href={links.buyUrl} target="_blank" rel="noreferrer" data-buy className="flex h-9 items-center gap-1.5 rounded-2xl px-3 text-[14px] font-semibold text-accent-600 hover:bg-tile"><RiFireLine className="size-4" />Buy $CHAINMIND</a>}
@@ -203,6 +213,25 @@ function MobileMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
           <span className="rounded-full bg-tile p-0.5"><ThemeBtn /></span>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Launch from X: the tweet author signs in with the same X account and lands on the draft from here.
+function XDrafts() {
+  const loc = useLocation();
+  const [drafts, setDrafts] = useState<{ id: string; ticker: string; authorHandle: string }[]>([]);
+  useEffect(() => { api<{ drafts: { id: string; ticker: string; authorHandle: string }[] }>("/v1/me/x-drafts").then(r => setDrafts(r.drafts ?? [])).catch(() => setDrafts([])); }, [loc.pathname]);
+  const list = drafts.filter(d => loc.pathname !== `/agent/${d.id}`);
+  if (!list.length) return null;
+  return (
+    <div data-x-drafts className="mb-4 flex w-full flex-wrap items-center gap-2 rounded-2xl bg-card px-4 py-2.5 text-[13px] text-text-primary shadow-card">
+      <XIcon className="size-4" />
+      <span className="font-semibold">Your trader from X is ready.</span>
+      <span className="text-text-tertiary">Confirm the rules and launch it.</span>
+      <span className="flex flex-wrap gap-2">
+        {list.map(d => <Link key={d.id} to={`/agent/${d.id}`} className="inline-flex h-8 items-center rounded-full bg-ink px-3 font-semibold text-ink-text hover:opacity-90">${d.ticker}: review and launch</Link>)}
+      </span>
     </div>
   );
 }
@@ -241,7 +270,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {error && <div className="relative mx-auto mt-2 w-full max-w-[1360px] rounded-2xl bg-neg-bg px-4 py-2 text-[13px] text-neg">{error}</div>}
       </header>
       <MobileMenu open={menu} onClose={() => setMenu(false)} />
-      <main className="flex-1 px-2.5 pt-4 pb-8 sm:px-6 sm:pt-5"><div className="mx-auto w-full max-w-[1360px]">{children}</div></main>
+      <main className="flex-1 px-2.5 pt-4 pb-8 sm:px-6 sm:pt-5"><div className="mx-auto w-full max-w-[1360px]">{me && p?.features?.launchFromX && <XDrafts key={me.wallet} />}{children}</div></main>
       <footer className="mx-auto flex w-full max-w-[calc(1360px+3rem)] flex-col items-center justify-between gap-2.5 px-6 pb-5 text-[12px] text-text-tertiary sm:flex-row">
         <span className="flex flex-wrap items-center justify-center gap-2.5">Chainmind. Onchain launchpad for AI traders. Your rules, its trades, profit buys its coin.<VerifiedBadge href={links.verified} /></span>
         <span className="flex flex-wrap justify-center gap-3">

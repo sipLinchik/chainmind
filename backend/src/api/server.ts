@@ -24,6 +24,9 @@ import { explorerTx, executor, hasExecutor } from '../chain/conn.ts';
 import { registerUploads } from './uploads.ts';
 import { registerHidden, assertPrivateLimit } from './hidden.ts';
 import { registerDocs } from './docs.ts';
+import { registerProofs } from './proofs.ts';
+import { proofOfMind } from '../proof/mind.ts';
+import type { AiInfo } from '../proof/mind.ts';
 import { visibleFor, hasAdminSession, registerOpenApiFilter } from '../platform/features.ts';
 import { deepHealth } from '../platform/monitor.ts';
 import { PRIVATE_RESERVE } from '../engine/privateTrader.ts';
@@ -87,8 +90,10 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
    */
   const mustAgentFor = (req: FastifyRequest, id: string): AgentRow => {
     const a = getAgent(db, id);
-    if (!a || a.hidden) throw new HttpError(404, 'agent not found');
+    if (!a) throw new HttpError(404, 'agent not found');
     const v = vis(req);
+    // the official $CHAINMIND trader follows its update switch (admin mode: admin session only)
+    if (a.official ? !v.chainmindTrader : a.hidden) throw new HttpError(404, 'agent not found');
     if (a.mode === 'private') {
       if (!v.privateAgents) throw new HttpError(404, 'agent not found');
       const s = readSession(bearer(req.headers.authorization));
@@ -255,6 +260,7 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
 
   await registerHidden(app, { db, llm, vis, mustAgentFor, creatorOf, mustOwn, isAdmin: hasAdminSession });
   await registerDocs(app, { vis });
+  await registerProofs(app, { db, pom: proofOfMind(db, llm as AiInfo), vis, mustAgentFor, isAdmin: hasAdminSession });
 
   app.get('/v1/agents/:id/decisions', { schema: { tags: ['agents'], summary: 'Decision log: buy / sell / skip / wait with the reason', params: js(IdParams), querystring: js(DecisionsQuery) } },
     async (req) => {
@@ -263,6 +269,33 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
       const rows = db.prepare(`SELECT id, ts, action, mint, symbol, reason, details_json, tx FROM decisions WHERE agent_id = ? AND id < ? ${q.action ? 'AND action = ?' : ''} ORDER BY id DESC LIMIT ?`)
         .all(...[a.id, q.before ?? Number.MAX_SAFE_INTEGER, ...(q.action ? [q.action] : []), q.limit]) as { details_json: string }[];
       return { decisions: rows.map(r => ({ ...r, details: JSON.parse(r.details_json), details_json: undefined })) };
+    });
+
+  // One feed of what an agent did with money: buys, sells (with PnL), buybacks and burns, newest first.
+  // Built for posting each trade (e.g. the $CHAINMIND trader on X): poll with ?after=<last id seen>.
+  const TradesQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50), after: z.string().max(40).optional() }).strict();
+  app.get('/v1/agents/:id/trades', { schema: { tags: ['agents'], summary: 'Trades feed: buy / sell (with PnL) / buyback / burn, each with token, SOL amount, tx and time. Poll with ?after=<id>.', params: js(IdParams), querystring: js(TradesQuery) } },
+    async (req) => {
+      const a = mustAgentFor(req, IdParams.parse(req.params).id);
+      const q = TradesQuery.parse(req.query);
+      const dec = db.prepare("SELECT id, ts, action, mint, symbol, reason, details_json, tx FROM decisions WHERE agent_id = ? AND action IN ('buy','sell') ORDER BY id DESC LIMIT ?").all(a.id, q.limit) as { id: number; ts: number; action: string; mint: string | null; symbol: string | null; reason: string; details_json: string; tx: string | null }[];
+      const eco = db.prepare("SELECT id, ts, kind, lamports, tokens, tx, note FROM economy_events WHERE agent_id = ? AND kind IN ('buyback','burn','profit_settled') ORDER BY id DESC LIMIT ?").all(a.id, q.limit) as { id: number; ts: number; kind: string; lamports: number; tokens: string | null; tx: string | null; note: string | null }[];
+      const sol = (l: number | string | null | undefined) => (l == null ? null : Number(l) / 1e9);
+      const items = [
+        ...dec.map(d => {
+          const det = JSON.parse(d.details_json || '{}') as { lamports?: string; out?: string; cost?: string };
+          const pnl = d.action === 'sell' && det.out != null && det.cost != null ? Number(det.out) - Number(det.cost) : null;
+          return { id: `d${d.id}`, ts: d.ts, type: d.action, token: { ticker: d.symbol, mint: d.mint },
+            sol: d.action === 'buy' ? sol(det.lamports) : sol(det.out), pnlSol: sol(pnl), pnlPct: pnl != null && Number(det.cost) > 0 ? Math.round((pnl / Number(det.cost)) * 10_000) / 100 : null,
+            reason: d.reason, tx: d.tx, explorer: d.tx ? explorerTx(d.tx) : null };
+        }),
+        ...eco.map(e => ({ id: `e${e.id}`, ts: e.ts, type: e.kind === 'profit_settled' ? 'profit_to_buyback' : e.kind, token: { ticker: a.ticker, mint: a.mint },
+          sol: e.kind === 'burn' ? null : sol(e.lamports), tokens: e.tokens != null ? Number(e.tokens) / 1e6 : null, pnlSol: null, pnlPct: null,
+          reason: e.note, tx: e.tx, explorer: e.tx ? explorerTx(e.tx) : null })),
+      ].sort((x, y) => y.ts - x.ts);
+      const after = q.after ? items.find(i => i.id === q.after)?.ts : undefined;
+      const out = (after != null ? items.filter(i => i.ts > after) : items).slice(0, q.limit);
+      return { agent: { id: a.id, name: a.name, ticker: a.ticker, page: a.official ? 'https://app.usechainmind.xyz/trader' : `https://app.usechainmind.xyz/agent/${a.id}` }, items: out };
     });
 
   app.get('/v1/agents/:id/positions', { schema: { tags: ['agents'], summary: 'Open and closed positions', params: js(IdParams) } }, async (req) => {

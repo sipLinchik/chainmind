@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { canonical, sha256Hex } from './proof/canonical.ts';
 
 export type DB = DatabaseSync;
 
@@ -193,6 +194,27 @@ const MIGRATIONS = [
   'CREATE TABLE IF NOT EXISTS funded_by (wallet TEXT PRIMARY KEY, funder TEXT, type TEXT, source TEXT NOT NULL, at INTEGER NOT NULL)',
   // launch facts of a coin: computed once (with_insiders 0/1); facts_json NULL = launch not reachable (too much history)
   'CREATE TABLE IF NOT EXISTS launch_facts (mint TEXT NOT NULL, with_insiders INTEGER NOT NULL, facts_json TEXT, at INTEGER NOT NULL, PRIMARY KEY (mint, with_insiders))',
+  // hidden update "$CHAINMIND trader": the platform's own agent (agent id = the $CHAINMIND mint, no coin launch, fees sent by the team)
+  'ALTER TABLE agents ADD COLUMN official INTEGER NOT NULL DEFAULT 0',
+  // hidden update "Proof of Mind": every decision keeps its canonical JSON and leaf hash; pom_commits is the
+  // ordered list of everything written into the agent account hash chain (LogDecisions)
+  'ALTER TABLE decisions ADD COLUMN pom_json TEXT',
+  'ALTER TABLE decisions ADD COLUMN pom_leaf TEXT',
+  'ALTER TABLE decisions ADD COLUMN pom_commit INTEGER',
+  `CREATE TABLE IF NOT EXISTS pom_commits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    kind TEXT NOT NULL,              -- mind | batch | legacy
+    entry TEXT NOT NULL,             -- 32-byte hex written into the chain (mind hash / Merkle root / legacy batch hash)
+    count INTEGER NOT NULL DEFAULT 0,
+    first_id INTEGER, last_id INTEGER,
+    mind_json TEXT, retro INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,            -- queued | pending | confirmed | failed
+    seq INTEGER,                     -- position in the agent account hash chain (confirmed only)
+    tx TEXT, fee_lamports INTEGER, ts INTEGER NOT NULL, confirmed_at INTEGER, error TEXT
+  )`,
+  'CREATE INDEX IF NOT EXISTS pom_commits_agent ON pom_commits(agent_id, id)',
+  'CREATE INDEX IF NOT EXISTS decisions_pom ON decisions(agent_id, pom_commit)',
 ];
 
 export function openDb(path: string): DB {
@@ -216,15 +238,34 @@ export interface AgentRow {
   last_payout_at: number | null; last_settle_at: number | null;
   royalty_bps: number; royalty_wallet: string | null; wallet_id: string | null; stopped_at: number | null;
   source: string; x_author_id: string | null; x_author_handle: string | null; x_tweet_id: string | null;
+  /** 1 = the official $CHAINMIND trader */
+  official: number;
 }
 
 export function getAgent(db: DB, id: string): AgentRow | undefined {
   return db.prepare('SELECT * FROM agents WHERE id = ? OR agent_pda = ? OR mint = ?').get(id, id, id) as AgentRow | undefined;
 }
 
-export function logDecision(db: DB, agentId: string, action: string, reason: string, extra: { mint?: string; symbol?: string; details?: unknown; tx?: string } = {}) {
-  db.prepare('INSERT INTO decisions (agent_id, ts, action, mint, symbol, reason, details_json, tx) VALUES (?,?,?,?,?,?,?,?)')
-    .run(agentId, Date.now(), action, extra.mint ?? null, extra.symbol ?? null, reason.slice(0, 500), JSON.stringify(extra.details ?? {}), extra.tx ?? null);
+/** Proof of Mind: current brain fingerprint per agent id (set by proof/mind.ts), referenced by every decision. */
+export const pomMinds = new Map<string, string>();
+/** What the agent saw and how it decided (market snapshot, model answers, rule verdict). */
+export interface DecisionProofInput { input?: unknown; model?: unknown; rules?: unknown }
+
+export function logDecision(db: DB, agentId: string, action: string, reason: string, extra: { mint?: string; symbol?: string; details?: unknown; tx?: string; pom?: DecisionProofInput } = {}) {
+  const ts = Date.now();
+  const r = reason.slice(0, 500);
+  const details = extra.details ?? {};
+  const res = db.prepare('INSERT INTO decisions (agent_id, ts, action, mint, symbol, reason, details_json, tx) VALUES (?,?,?,?,?,?,?,?)')
+    .run(agentId, ts, action, extra.mint ?? null, extra.symbol ?? null, r, JSON.stringify(details), extra.tx ?? null);
+  // the decision document is fixed at the moment of the decision; its sha256 is the Merkle leaf
+  try {
+    const id = Number(res.lastInsertRowid);
+    const doc = canonical({
+      v: 'cm-decision/1', agent: agentId, id, ts, action, mint: extra.mint ?? null, symbol: extra.symbol ?? null, reason: r, tx: extra.tx ?? null,
+      details, input: extra.pom?.input ?? null, model: extra.pom?.model ?? null, rules: extra.pom?.rules ?? null, mind: pomMinds.get(agentId) ?? null,
+    });
+    db.prepare('UPDATE decisions SET pom_json = ?, pom_leaf = ? WHERE id = ?').run(doc, sha256Hex(doc), id);
+  } catch { /* the decision itself is logged; a missing leaf only means no proof for it */ }
 }
 
 export function kvGet(db: DB, k: string): string | null {

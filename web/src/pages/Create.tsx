@@ -17,6 +17,7 @@ import { RadioCard } from "@/components/base/radio/radio-card";
 import { NumberField } from "@/components/base/number-field/number-field";
 import { Modal, ModalHeader, ModalBody, ModalFooter } from "@/components/base/modal/modal";
 import { Button } from "@/components/base/buttons/button";
+import { Switch } from "@/components/base/switch/switch";
 import { api, toLamports } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePlatform } from "../lib/platform";
@@ -60,7 +61,10 @@ export default function Create() {
   // a failed launch is retried on the same draft (no second agent, the launch fee is not charged twice)
   const [draftId, setDraftId] = useState<string | null>(null);
   useEffect(() => { setDraftId(null); }, [text, name, ticker, desc, imageUrl, mode, parent.data?.id]);
-  useEffect(() => { setPreview(null); setState("idle"); }, [text]);
+  // hidden update "Self-learning": off by default; changes the rules (learn block), so the preview is read again
+  const [learn, setLearn] = useState(false);
+  const canLearn = !!features.selfLearning && !forkId;
+  useEffect(() => { setPreview(null); setState("idle"); }, [text, learn]);
   useEffect(() => { if (parent.data?.strategy && !text) setText(parent.data.strategy); }, [parent.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isPrivate = mode === "private";
@@ -95,7 +99,7 @@ export default function Create() {
 
   async function check() {
     setErr(null); setState("thinking");
-    try { setPreview(await api("/v1/strategy/compile", { body: { text } })); setState("done"); } catch (e) { setErr((e as Error).message); setState("idle"); }
+    try { setPreview(await api("/v1/strategy/compile", { body: canLearn && learn ? { text, selfLearning: true } : { text } })); setState("done"); } catch (e) { setErr((e as Error).message); setState("idle"); }
   }
   async function upload(f: File) {
     setErr(null);
@@ -107,7 +111,7 @@ export default function Create() {
     setLaunching(true); setLaunched(null); setLaunchErr(null);
     try {
       // expectRulesHash: the server stores exactly the rules shown in "How we understood it" (409 otherwise)
-      const fields = { strategy: text, name: name.trim(), ticker, description: desc || undefined, imageUrl: imageUrl || undefined, mode, expectRulesHash: preview?.onchain?.rulesHash };
+      const fields = { strategy: text, name: name.trim(), ticker, description: desc || undefined, imageUrl: imageUrl || undefined, mode, expectRulesHash: preview?.onchain?.rulesHash, ...(canLearn && learn ? { selfLearning: true } : {}) };
       const draft = draftId ? { id: draftId } : parent.data
         ? await api(`/v1/agents/${parent.data.id}/fork`, { body: fields })
         : await api("/v1/agents", { body: isPrivate ? { ...fields, walletId } : fields });
@@ -168,6 +172,15 @@ export default function Create() {
                       {e.length > 44 ? e.slice(0, 42).trimEnd() + "…" : e}
                     </button>
                   ))}
+                </div>
+              )}
+              {canLearn && (
+                <div className="mt-4 flex items-start gap-3 rounded-2xl border border-line p-3">
+                  <Switch aria-label="Self-learning" isSelected={learn} onChange={setLearn} size="sm" className="mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold">Self-learning</div>
+                    <p className="mt-0.5 text-[12px] text-text-tertiary">Starts with your strategy, then tunes its own filters, take profit, stop and size from its own trades. Only inside ranges written onchain with the rules. It never goes above your size, never loosens your stop and never touches mode, profit share or withdrawals. Every change is a new version onchain.</p>
+                  </div>
                 </div>
               )}
               <div className="mt-4 flex items-center gap-2.5">

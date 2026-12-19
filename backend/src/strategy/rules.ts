@@ -24,6 +24,43 @@ export const SensorSchema = z.object({
 }).strict();
 export type Sensor = z.infer<typeof SensorSchema>;
 
+const num = z.number().finite().min(0).max(1e12);
+const Pair = z.tuple([num, num]).refine(r => r[0] <= r[1], { message: 'min > max' });
+/**
+ * Self-learning (hidden update): what the agent may tune in itself and the corridor of each number.
+ * Written onchain with the rules at launch (compact, the create transaction carries the whole rules JSON),
+ * so the corridors can never be widened:
+ *   every = [closed trades per review, hours per review, min trades for a timed review]
+ *   f     = [[metric, op, min, max], ...] entry limits it may move
+ *   tp/sl = [min, max] take profit / stop loss %, size = [min, max] in the unit of sizing (SOL or % of bank)
+ */
+export const LearnSchema = z.object({
+  v: z.literal(1),
+  every: z.tuple([z.number().int().min(3).max(200), z.number().int().min(1).max(168), z.number().int().min(3).max(200)]),
+  f: z.array(z.tuple([metricId, z.enum(OPS), num, num])).max(8),
+  tp: Pair.nullable(),
+  sl: Pair.nullable(),
+  size: Pair,
+}).strict();
+export type LearnCompact = z.infer<typeof LearnSchema>;
+/** Readable form of the learn block (what the code works with). */
+export interface Learn {
+  everyTrades: number; everyHours: number; minSample: number;
+  filters: { metric: string; op: Op; min: number; max: number }[];
+  takeProfitPct: { min: number; max: number } | null; stopLossPct: { min: number; max: number } | null; size: { min: number; max: number };
+}
+const rng = (p: [number, number] | null) => (p ? { min: p[0], max: p[1] } : null);
+export function learnOf(r: { learn?: LearnCompact }): Learn | null {
+  const l = r.learn;
+  if (!l) return null;
+  return { everyTrades: l.every[0], everyHours: l.every[1], minSample: l.every[2], filters: l.f.map(([metric, op, min, max]) => ({ metric, op, min, max })),
+    takeProfitPct: rng(l.tp), stopLossPct: rng(l.sl), size: rng(l.size)! };
+}
+export function compactLearn(l: Learn): LearnCompact {
+  const p = (x: { min: number; max: number } | null): [number, number] | null => (x ? [x.min, x.max] : null);
+  return { v: 1, every: [l.everyTrades, l.everyHours, l.minSample], f: l.filters.map(f => [f.metric, f.op, f.min, f.max] as [string, Op, number, number]), tp: p(l.takeProfitPct), sl: p(l.stopLossPct), size: p(l.size)! };
+}
+
 export const RulesSchema = z.object({
   v: z.literal(1),
   universe: z.enum(Object.keys(UNIVERSES) as [keyof typeof UNIVERSES, ...(keyof typeof UNIVERSES)[]]),
@@ -45,6 +82,8 @@ export const RulesSchema = z.object({
     maxTradesPerHour: z.number().int().min(1).max(1000).nullable().default(null),
     slippageBps: z.number().int().min(10).max(5000).default(500),
   }).strict(),
+  // absent = the agent never changes (every agent launched before the self-learning update)
+  learn: LearnSchema.optional(),
 }).strict();
 export type Rules = z.infer<typeof RulesSchema>;
 
@@ -103,5 +142,19 @@ export function describeRules(r: Rules): string[] {
   out.push(`Max open positions: ${r.limits.maxOpenPositions}`);
   if (r.limits.maxTradesPerHour) out.push(`Max ${r.limits.maxTradesPerHour} trades per hour`);
   out.push(`Max slippage ${r.limits.slippageBps / 100}%`);
+  return [...out, ...describeLearn(r)];
+}
+
+/** Human lines of the self-learning block (empty when the agent does not learn). */
+export function describeLearn(r: Rules): string[] {
+  const l = learnOf(r);
+  if (!l) return [];
+  const unit = r.sizing.type === 'fixed_sol' ? ' SOL' : '% of the bank';
+  const out = [`Self-learning: tunes itself after every ${l.everyTrades} closed trades (or every ${l.everyHours} h with at least ${l.minSample} new trades), only inside these ranges`];
+  for (const f of l.filters) out.push(`Learns the ${METRICS[f.metric]?.label.toLowerCase() ?? f.metric} limit between ${fmt(f.metric, f.min)} and ${fmt(f.metric, f.max)}`);
+  if (l.takeProfitPct) out.push(`Learns take profit between +${l.takeProfitPct.min}% and +${l.takeProfitPct.max}%`);
+  if (l.stopLossPct) out.push(`Learns stop loss between -${l.stopLossPct.min}% and -${l.stopLossPct.max}% (never looser than yours)`);
+  out.push(`Learns size between ${l.size.min} and ${l.size.max}${unit} (never above yours)`);
+  out.push('Never changed by the agent or anyone: max size, max stop, open positions, trades per hour, slippage, mode, profit share, withdrawals');
   return out;
 }

@@ -17,6 +17,8 @@ import { config } from '../config.ts';
 import { getSettings } from '../platform/settings.ts';
 import { withLane } from '../data/jupiter.ts';
 import { EXPENSIVE_METRICS } from '../data/market.ts';
+import { hiveOn, rugMarkOf } from '../hive/hive.ts';
+import { effectiveRules } from '../learn/learn.ts';
 
 /** how many candidates needed on-chain lookups vs were settled by the cheap rules alone (admin monitor) */
 export const snapStats = { expensive: 0, savedExpensive: 0 };
@@ -79,8 +81,13 @@ export function maxAgeMin(rules: Rules): number {
 }
 const fmtSol = (l: bigint | number) => `${(Number(l) / 1e9).toFixed(4)} SOL`;
 
-export function rulesOf(a: AgentRow): Rules {
+/** Rules written at launch (the onchain record). */
+export function baseRulesOf(a: AgentRow): Rules {
   return validateRules(JSON.parse(a.compile_json).rules);
+}
+/** Rules the agent trades by now: a self-learning agent uses its latest version confirmed onchain. */
+export function rulesOf(a: AgentRow): Rules {
+  return effectiveRules(a, baseRulesOf(a));
 }
 
 export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
@@ -222,6 +229,16 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
       logDecision(db, a.id, 'skip', 'No data: token lookup failed', { mint: cand.mint }); continue;
     }
     const symbol = snap.symbol ?? undefined;
+    // Hive Memory: a creator that rugged a coin before is skipped by every trader, whatever its rules say
+    if (hiveOn(db)) {
+      const hm = rugMarkOf(db, snap.dev);
+      if (hm) {
+        rv.delete(cand.mint);
+        logDecision(db, a.id, 'skip', `Skipped: dev in Hive Memory (rugged ${hm.symbol ? `$${hm.symbol}` : 'a coin'} before)`, { mint: cand.mint, symbol,
+          details: { hive: { dev: snap.dev, kind: hm.kind, mint: hm.mint } }, pom: { input: { source: cand.source, dev: snap.dev }, rules: { pass: false, verdict: 'dev in Hive Memory', hive: hm } } });
+        continue;
+      }
+    }
     const v = evaluateEntry(cheapFailed && cheap ? cheap.rules : rules, snap);
     // Proof of Mind: the market snapshot the agent decided on and the verdict of its rules
     const seenIn = { source: cand.source, revisit: isRevisit, snapshot: { mint: snap.mint, symbol: snap.symbol, name: snap.name, launchpad: snap.launchpad,
@@ -264,7 +281,8 @@ export async function tickAgent(a: AgentRow, d: RunnerDeps): Promise<void> {
     const size = sizeLamports(rules, free);
     if (size <= 0n || size > free) { logDecision(db, a.id, 'skip', `Not enough bank for the position size (${fmtSol(free)})`, { mint: cand.mint, symbol, pom: { input: { ...seenIn, bankLamports: free.toString() }, model: modelOut, rules: verdict } }); continue; }
     try {
-      const lim = onchainLimits(rules);
+      // the onchain cap comes from the rules written at launch (a learned size is always at or below it)
+      const lim = onchainLimits(baseRulesOf(a));
       const fill = await trader.buy(a, cand.mint, size, rules.limits.slippageBps, lim.maxTradeLamports);
       if (fill.qty <= 0n) throw new Error('no tokens received');
       // entry price from the actual fill (same units as the exit price feed), fallback: feed price

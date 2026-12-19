@@ -180,7 +180,7 @@ const LABELS: Record<string, string> = {
 const sel = (v: string, onChange: (v: string) => void, opts: [string, string][]) => <select className={field} value={v} onChange={(e) => onChange(e.target.value)}>{opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>;
 function Field({ k, v, onChange }: { k: string; v: any; onChange: (v: any) => void }) {
   const lab = (x: ReactNode) => <span className="mb-1 block text-[12px] font-semibold text-text-secondary">{x}</span>;
-  if (typeof v === "string" && (k === "launchFromX" || k === "forkRoyalties" || k === "privateAgents" || k === "chainmindTrader" || k === "proofOfMind")) return <label>{lab(k)}{sel(v, onChange, [["off", "off"], ["admin", "visible to admin only"], ["on", "on"]])}</label>;
+  if (typeof v === "string" && (k === "launchFromX" || k === "forkRoyalties" || k === "privateAgents" || k === "chainmindTrader" || k === "proofOfMind" || k === "hiveMemory" || k === "selfLearning")) return <label>{lab(k)}{sel(v, onChange, [["off", "off"], ["admin", "visible to admin only"], ["on", "on"]])}</label>;
   if (k === "provider") return <label>{lab("AI provider")}{sel(v, onChange, [["env", "server default (AI_PROVIDER)"], ["proxy", "proxy (OpenAI-compatible)"], ["anthropic", "Anthropic"]])}</label>;
   if (v && typeof v === "object") return <JsonField k={k} v={v} onChange={onChange} />;
   if (typeof v === "boolean") return <label>{lab(k)}{sel(String(v), (x) => onChange(x === "true"), [["true", "yes"], ["false", "no"]])}</label>;

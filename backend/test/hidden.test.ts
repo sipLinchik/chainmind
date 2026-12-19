@@ -60,7 +60,7 @@ test('off: hidden updates are invisible in the API, OpenAPI, docs and agent data
   const admin = await adminLogin(app);
 
   const p = (await app.inject({ method: 'GET', url: '/v1/platform', headers: H(admin) })).json();
-  assert.deepEqual(p.features, { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false }, 'off even for the admin');
+  assert.deepEqual(p.features, { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false, hiveMemory: false, selfLearning: false }, 'off even for the admin');
 
   const unknown = await app.inject({ method: 'POST', url: '/v1/agents/orig/nonexistent', headers: H(user), payload: {} });
   for (const [m, u] of [['POST', '/v1/agents/orig/fork'], ['GET', '/v1/agents/orig/tree'], ['GET', '/v1/private/limits'], ['POST', '/v1/agents/orig/stop'], ['POST', '/v1/agents/orig/claim']] as const) {
@@ -99,8 +99,8 @@ test('admin-only: visible to an admin session (header next to the user session),
   set(db, { forkRoyalties: 'admin', privateAgents: 'admin', launchFromX: 'admin' });
   const user = await login(app, Keypair.generate());
   const admin = await adminLogin(app);
-  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user) })).json().features, { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false });
-  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user, admin) })).json().features, { launchFromX: true, forkRoyalties: true, privateAgents: true, chainmindTrader: false, proofOfMind: false });
+  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user) })).json().features, { launchFromX: false, forkRoyalties: false, privateAgents: false, chainmindTrader: false, proofOfMind: false, hiveMemory: false, selfLearning: false });
+  assert.deepEqual((await app.inject({ method: 'GET', url: '/v1/platform', headers: H(user, admin) })).json().features, { launchFromX: true, forkRoyalties: true, privateAgents: true, chainmindTrader: false, proofOfMind: false, hiveMemory: false, selfLearning: false });
   assert.equal((await app.inject({ method: 'GET', url: '/v1/agents/orig/tree', headers: H(user) })).statusCode, 404);
   assert.equal((await app.inject({ method: 'GET', url: '/v1/agents/orig/tree', headers: H(user, admin) })).statusCode, 200);
   const pub = (await app.inject({ method: 'GET', url: '/docs/json' })).json();
@@ -307,7 +307,7 @@ test('tweet parser cases', () => {
 
 test('OpenAPI filter keeps visible paths only', () => {
   const doc = { paths: { '/a': { get: { tags: ['agents'] } }, '/f': { post: { tags: ['forks'] } }, '/m': { get: { tags: ['agents'] }, post: { tags: ['private-agents'] } } }, tags: [{ name: 'agents' }, { name: 'forks' }, { name: 'private-agents' }] };
-  const out = filterOpenApi(doc, { forkRoyalties: false, privateAgents: false, launchFromX: false, chainmindTrader: false, proofOfMind: false });
+  const out = filterOpenApi(doc, { forkRoyalties: false, privateAgents: false, launchFromX: false, chainmindTrader: false, proofOfMind: false, hiveMemory: false, selfLearning: false });
   assert.deepEqual(Object.keys(out.paths), ['/a', '/m']);
   assert.deepEqual(Object.keys(out.paths['/m']), ['get']);
   assert.deepEqual(out.tags, [{ name: 'agents' }]);

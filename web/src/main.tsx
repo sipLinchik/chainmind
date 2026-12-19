@@ -20,6 +20,7 @@ const Create = lazy(() => import("./pages/Create"));
 const Portfolio = lazy(() => import("./pages/Portfolio"));
 const Copy = lazy(() => import("./pages/Copy"));
 const Admin = lazy(() => import("./pages/Admin"));
+const Hive = lazy(() => import("./pages/Hive"));
 // a new agent id is a new page: no modal or form state carried over from the previous agent
 function AgentById() { const { id } = useParams(); return <Agent key={id} />; }
 // "$CHAINMIND trader" tab: the official agent's page (hidden update; off = no tab, this path is a 404)
@@ -48,6 +49,7 @@ function App() {
                 <Route path="/portfolio" element={<Portfolio />} />
                 <Route path="/copy" element={<Copy />} />
                 <Route path="/admin" element={<Admin />} />
+                <Route path="/hive" element={<Hive />} />
                 <Route path="*" element={<div className="py-24 text-center text-text-tertiary">Page not found. <Link className="font-semibold text-accent-600" to="/">Back to agents</Link></div>} />
               </Routes>
             </Suspense>

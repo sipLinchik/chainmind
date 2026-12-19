@@ -25,16 +25,20 @@ import { registerUploads } from './uploads.ts';
 import { registerHidden, assertPrivateLimit } from './hidden.ts';
 import { registerDocs } from './docs.ts';
 import { registerProofs } from './proofs.ts';
+import { registerHive } from './hive.ts';
 import { proofOfMind } from '../proof/mind.ts';
 import type { AiInfo } from '../proof/mind.ts';
 import { visibleFor, hasAdminSession, registerOpenApiFilter } from '../platform/features.ts';
 import { deepHealth } from '../platform/monitor.ts';
 import { PRIVATE_RESERVE } from '../engine/privateTrader.ts';
+import { learningCompile } from '../learn/learn.ts';
+import { registerLearning } from './learning.ts';
 
 const js = (s: z.ZodType) => z.toJSONSchema(s, { target: 'draft-7', unrepresentable: 'any' }) as Record<string, unknown>;
 
 const StrategyText = z.string().min(3).max(4000).describe('Strategy in plain words (EN/RU). Untrusted text: it can only select predefined rule blocks.');
-const CompileBody = z.object({ text: StrategyText }).strict();
+const SelfLearning = z.boolean().optional().describe('Self-learning trader: tunes its own filters, take profit / stop and size inside corridors fixed onchain with the rules (default off)');
+const CompileBody = z.object({ text: StrategyText, selfLearning: SelfLearning }).strict();
 const AgentCreateBody = z.object({
   strategy: StrategyText,
   name: z.string().min(1).max(32), ticker: z.string().regex(/^[A-Za-z0-9]{1,10}$/),
@@ -43,6 +47,7 @@ const AgentCreateBody = z.object({
   creatorWallet: z.string().min(32).max(44).optional().describe('Ignored for signed-in users (the login wallet is the creator); required with the admin API token'),
   walletId: z.string().min(1).max(64).optional(),
   expectRulesHash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('rulesHash from /v1/strategy/compile the user approved: 409 if the strategy now reads differently'),
+  selfLearning: SelfLearning,
 }).strict();
 const LaunchBody = z.object({
   walletId: z.string().min(1).max(64).describe('Portfolio wallet that pays the starting bank'),
@@ -93,7 +98,7 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
     if (!a) throw new HttpError(404, 'agent not found');
     const v = vis(req);
     // the official $CHAINMIND trader follows its update switch (admin mode: admin session only)
-    if (a.official ? !v.chainmindTrader : a.hidden) throw new HttpError(404, 'agent not found');
+    if (a.official ? !v.chainmindTrader : a.learning ? !v.selfLearning : a.hidden) throw new HttpError(404, 'agent not found');
     if (a.mode === 'private') {
       if (!v.privateAgents) throw new HttpError(404, 'agent not found');
       const s = readSession(bearer(req.headers.authorization));
@@ -144,8 +149,9 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
 
   app.post('/v1/strategy/compile', { schema: { tags: ['strategy'], summary: 'Strategy text -> rules preview ("how we understood it" + what cannot run and its replacement). Nothing is stored.', body: js(CompileBody), response: { 400: ErrorSchema } } },
     async (req) => {
-      const { text } = CompileBody.parse(req.body);
-      const c = await compileStrategy(text, { llm });
+      const { text, selfLearning } = CompileBody.parse(req.body);
+      const c0 = await compileStrategy(text, { llm });
+      const c = selfLearning && vis(req).selfLearning ? learningCompile(c0, text) : c0;
       return { understood: c.understood, notExecutable: c.unsupported, defaults: c.defaults, rules: c.rules, parser: c.engine, onchain: c.onchain };
     });
 
@@ -163,7 +169,8 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
         mustWallet(db, c.user.id, b.walletId);
         await assertPrivateLimit(db, c.user.id);
       }
-      const a = await createDraft(db, llm, { ...b, creatorWallet, ownerUserId: c.user?.id ?? null, platformFeeBps: tier?.platformFeeBps, walletId: b.mode === 'private' ? b.walletId : null });
+      const a = await createDraft(db, llm, { ...b, creatorWallet, ownerUserId: c.user?.id ?? null, platformFeeBps: tier?.platformFeeBps, walletId: b.mode === 'private' ? b.walletId : null,
+        selfLearning: !!b.selfLearning && vis(req).selfLearning });
       return reply.status(201).send(agentView(db, a, vis(req)));
     });
 
@@ -181,7 +188,7 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
     if (!c.user) return { agents: [] };
     const v = vis(req);
     const rows = (db.prepare('SELECT * FROM agents WHERE owner_user_id = ? OR creator_wallet = ? ORDER BY created_at DESC LIMIT 100').all(c.user.id, c.user.wallet) as unknown as AgentRow[])
-      .filter(r => (r.mode !== 'private' || v.privateAgents) && (r.source !== 'x' || r.status !== 'draft' || v.launchFromX));
+      .filter(r => (r.mode !== 'private' || v.privateAgents) && (!r.learning || v.selfLearning) && (r.source !== 'x' || r.status !== 'draft' || v.launchFromX));
     return { agents: rows.map(r => agentView(db, r, v)) };
   });
 
@@ -195,7 +202,7 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
       const c = mustOwn(req, a);
       const b = AgentPatchBody.parse(req.body);
       if (b.mode && (b.mode === 'private') !== (a.mode === 'private')) throw new HttpError(400, 'mode must be burn or holders');
-      return agentView(db, await updateDraft(db, llm, a.id, b));
+      return agentView(db, await updateDraft(db, llm, a.id, { ...b, selfLearning: b.selfLearning === undefined ? undefined : b.selfLearning && vis(req).selfLearning }), vis(req));
     });
 
   app.post('/v1/agents/:id/launch', { schema: { tags: ['agents'], summary: 'Write rules on-chain, launch the coin on pump.fun with the fixed fee split, send the starting bank from a portfolio wallet, start the agent. Body: {walletId, bankLamports} (optional only with the admin token).', security: [{ user: [] }], params: js(IdParams), response: { 400: ErrorSchema, 409: ErrorSchema, 502: ErrorSchema, 503: ErrorSchema } } },
@@ -261,6 +268,8 @@ export async function buildServer(deps: ApiDeps): Promise<FastifyInstance> {
   await registerHidden(app, { db, llm, vis, mustAgentFor, creatorOf, mustOwn, isAdmin: hasAdminSession });
   await registerDocs(app, { vis });
   await registerProofs(app, { db, pom: proofOfMind(db, llm as AiInfo), vis, mustAgentFor, isAdmin: hasAdminSession });
+  await registerHive(app, { db, vis, isAdmin: hasAdminSession });
+  await registerLearning(app, { db, vis, isAdmin: hasAdminSession, llm, mustAgentFor });
 
   app.get('/v1/agents/:id/decisions', { schema: { tags: ['agents'], summary: 'Decision log: buy / sell / skip / wait with the reason', params: js(IdParams), querystring: js(DecisionsQuery) } },
     async (req) => {

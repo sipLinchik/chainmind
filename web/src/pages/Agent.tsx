@@ -26,6 +26,7 @@ import { PillBtn } from "../ui/Shell";
 import { WalletPick, useWallets } from "../ui/wallets";
 import { cx } from "@/utils/cx";
 import { ProofOfMindCard, DecisionProof } from "./ProofOfMind";
+import { SelfLearningCard } from "./SelfLearning";
 
 type Panel = "buy" | "copy" | "fund" | null;
 const NOT_CLAIMED = "11111111111111111111111111111111";
@@ -207,9 +208,11 @@ export default function Agent({ agentId }: { agentId?: string } = {}) {
         </div>
         <Card className="flex flex-col p-5" delay={280}>
           <CardTitle right={ag.onchain.agent && <button onClick={() => setVerify(true)} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-tile px-3 text-[13px] font-semibold hover:bg-tile-hover"><RiShieldCheckLine className="size-3.5 text-accent-600" />Verify</button>}>Rules</CardTitle>
-          <p className="mt-1 text-[13px] text-text-tertiary">{ag.onchain.agent ? "Written onchain at launch. Nobody can change them." : "Go onchain at launch and never change after that."}</p>
+          <p className="mt-1 text-[13px] text-text-tertiary">{ag.learning
+            ? ag.learning.version > 1 ? <>Version {ag.learning.version}, tuned by the trader itself inside the ranges written onchain at launch. <a className="font-semibold text-accent-600 hover:underline" href="#self-learning">See every version</a></> : "Written onchain at launch with self-learning ranges. Only the trader itself tunes them, inside those ranges."
+            : ag.onchain.agent ? "Written onchain at launch. Nobody can change them." : "Go onchain at launch and never change after that."}</p>
           <ol className="mt-3 flex flex-col gap-1.5">
-            {ag.understood.map((r: string, i: number) => (
+            {(ag.learning?.understood ?? ag.understood).map((r: string, i: number) => (
               <li key={i} className="cm-row flex items-start gap-2.5 rounded-xl bg-tile px-2.5 py-2 text-[13px]" style={{ animationDelay: `${320 + i * 50}ms` }}>
                 <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-card text-[11px] font-bold text-accent-700 tnum">{i + 1}</span>{r}
               </li>
@@ -264,6 +267,7 @@ export default function Agent({ agentId }: { agentId?: string } = {}) {
         </Card>
       </div>
 
+      {ag.learning && ag.status !== "draft" && <SelfLearningCard id={ag.id} />}
       {pomOn && <ProofOfMindCard id={ag.id} cluster={plat?.cluster ?? "mainnet-beta"} />}
       <DecisionProof id={proofId} onClose={() => setProofId(null)} />
       {ag.fork && ag.status !== "draft" && !isPrivate && <ForkTree id={ag.id} />}

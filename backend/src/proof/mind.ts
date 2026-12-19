@@ -20,6 +20,7 @@ import { systemPrompt } from '../strategy/compile.ts';
 import type { CompileResult } from '../strategy/compile.ts';
 import { canonical, sha256Hex, merkleRoot, merklePath, chainReplay, ZERO32 } from './canonical.ts';
 import { config } from '../config.ts';
+import { activeVersion } from '../learn/learn.ts';
 
 export const ENGINE = { name: 'chainmind-engine', version: '1.4.0' };
 /** Source files that decide what an agent does; their hashes are part of the brain (compare with the public repo). */
@@ -57,6 +58,7 @@ const isOn = (db: DB) => getSettings(db).hiddenFeatures.proofOfMind !== 'off';
 export function brainOf(a: AgentRow, ai: AiInfo) {
   const comp = JSON.parse(a.compile_json) as CompileResult;
   const sensors = comp.rules.sensors ?? [];
+  const lv = comp.rules.learn ? activeVersion(a.id) : null;
   return {
     ai: {
       provider: ai.provider ?? 'none', enabled: ai.enabled ?? !!ai.available?.(),
@@ -69,7 +71,8 @@ export function brainOf(a: AgentRow, ai: AiInfo) {
       parseSystemSha256: sha256Hex(systemPrompt()),
     },
     strategy: { strategyHash: comp.onchain.strategyHash, parsedBy: comp.engine },
-    rules: { rulesHash: comp.onchain.rulesHash, rules: comp.rules },
+    // a self-learning agent's brain is the version it trades by now (a new version = a new fingerprint)
+    rules: lv && lv.version > 1 ? { rulesHash: lv.hash, rules: lv.rules, launchRulesHash: comp.onchain.rulesHash, learnVersion: lv.version } : { rulesHash: comp.onchain.rulesHash, rules: comp.rules },
     sensors,
     engine: { ...ENGINE, source: engineSource() },
   };

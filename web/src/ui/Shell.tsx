@@ -21,9 +21,13 @@ const NAV = [
   { to: "/copy", label: "Copy" },
 ];
 /** Main nav + the "$CHAINMIND trader" tab while that update is visible (off: no tab at all). */
-function useNav(): { to: string; label: string; end?: boolean; official?: boolean }[] {
+type NavItem = { to: string; label: string; short?: string; end?: boolean; official?: boolean };
+function useNav(): NavItem[] {
   const p = usePlatform();
-  return p?.features?.chainmindTrader ? [...NAV, { to: "/trader", label: "$CHAINMIND trader", official: true }] : NAV;
+  const nav: NavItem[] = [...NAV];
+  if (p?.features?.hiveMemory) nav.push({ to: "/hive", label: "Hive Memory", short: "Hive" });
+  if (p?.features?.chainmindTrader) nav.push({ to: "/trader", label: "$CHAINMIND trader", short: p?.features?.hiveMemory ? "Trader" : undefined, official: true });
+  return nav;
 }
 
 function NavPills({ onNavigate }: { onNavigate?: () => void }) {
@@ -57,7 +61,8 @@ function NavPills({ onNavigate }: { onNavigate?: () => void }) {
             )
           }
         >
-          {n.official && <RiFireLine aria-hidden className="mr-1 size-3.5 text-accent-600" />}{n.label}
+          {n.official && <RiFireLine aria-hidden className="mr-1 size-3.5 text-accent-600" />}
+          {n.short ? <span title={n.label}>{n.short}</span> : n.label}
         </NavLink>
       ))}
       <a href={DOCS_URL} target="_blank" rel="noreferrer" className="relative z-[1] flex h-8 items-center rounded-full px-3 text-[13px] font-semibold text-text-secondary transition-colors hover:text-text-primary">
@@ -255,7 +260,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </Link>
           <div className="absolute left-1/2 hidden -translate-x-1/2 lg:block"><NavPills /></div>
           <div className="flex items-center gap-1.5 sm:gap-2.5">
-            {links.buyUrl && <a href={links.buyUrl} target="_blank" rel="noreferrer" data-buy className="hidden h-9 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-ink-text transition hover:opacity-90 md:inline-flex"><RiFireLine className="size-4" />Buy $CHAINMIND</a>}
+            {links.buyUrl && <a href={links.buyUrl} target="_blank" rel="noreferrer" data-buy className="hidden h-9 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-semibold text-ink-text transition hover:opacity-90 md:inline-flex"><RiFireLine className="size-4" />Buy<span className={p?.features?.hiveMemory || p?.features?.chainmindTrader ? "-ml-0.5 hidden min-[1440px]:inline" : "-ml-0.5"}>$CHAINMIND</span></a>}
             <div className="flex items-center gap-1 rounded-full bg-nav p-1">
               <Hint label="Chainmind on X">
                 <a href={links.xUrl} target="_blank" rel="noreferrer" aria-label="Chainmind on X" className={roundBtn}><XIcon className="size-4" /></a>

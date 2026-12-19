@@ -16,6 +16,9 @@ import { getSettings } from '../platform/settings.ts';
 import { feeSplitFor } from '../platform/economics.ts';
 import { treasuryAddress } from '../platform/treasury.ts';
 import { NONE } from '../platform/features.ts';
+import { finalize } from '../strategy/compile.ts';
+import { describeRules } from '../strategy/rules.ts';
+import { learningCompile, activeVersion } from '../learn/learn.ts';
 import type { Visible } from '../platform/features.ts';
 
 export class HttpError extends Error {
@@ -35,6 +38,8 @@ export interface DraftInput {
   /** private agents: the portfolio wallet the agent trades */
   walletId?: string | null;
   source?: 'web' | 'x';
+  /** self-learning trader (hidden update): rules get the learn block with corridors, written onchain at launch */
+  selfLearning?: boolean;
   x?: { authorId: string; handle: string; tweetId: string };
 }
 
@@ -53,9 +58,16 @@ export function assertWallet(w: string) {
   try { new PublicKey(w); } catch { throw new HttpError(400, 'creatorWallet is not a valid Solana address'); }
 }
 
+/** Self-learning agents stay off the public lists while their update is not "on" (like the official trader). */
+function markLearning(db: DB, id: string, on: boolean) {
+  const hide = on && getSettings(db).hiddenFeatures.selfLearning !== 'on';
+  db.prepare('UPDATE agents SET learning = ?, hidden = CASE WHEN ? THEN 1 WHEN learning = 1 AND ? = 0 THEN 0 ELSE hidden END WHERE id = ?').run(on ? 1 : 0, hide ? 1 : 0, on ? 1 : 0, id);
+}
+
 export async function createDraft(db: DB, llm: LlmClient, inp: DraftInput): Promise<AgentRow> {
   assertWallet(inp.creatorWallet);
-  const comp = await compileStrategy(inp.strategy, { llm });
+  const comp0 = await compileStrategy(inp.strategy, { llm });
+  const comp = inp.selfLearning ? learningCompile(comp0, inp.strategy) : comp0;
   // the user approved a preview: never store different rules than the ones shown
   if (inp.expectRulesHash && comp.onchain.rulesHash !== inp.expectRulesHash)
     throw new HttpError(409, 'the strategy was read differently this time: press "Check strategy" again and review the rules');
@@ -73,6 +85,7 @@ export async function createDraft(db: DB, llm: LlmClient, inp: DraftInput): Prom
     .run(id, inp.creatorWallet, inp.name, inp.ticker.toUpperCase(), inp.description ?? '', inp.imageUrl ?? '', inp.mode, inp.strategy, JSON.stringify(comp),
       parent?.id ?? null, split.platformBps, s.profitShareBps, s.fees.rewardBps, inp.ownerUserId ?? null, royaltyBps, royaltyBps ? parent!.creator_wallet : null,
       inp.walletId ?? null, inp.source ?? 'web', inp.x?.authorId ?? null, inp.x?.handle ?? null, inp.x?.tweetId ?? null, now, now);
+  if (comp.rules.learn) markLearning(db, id, true);
   return getAgent(db, id)!;
 }
 
@@ -81,10 +94,15 @@ export async function updateDraft(db: DB, llm: LlmClient, id: string, patch: Par
   if (!a) throw new HttpError(404, 'agent not found');
   if (a.status !== 'draft') throw new HttpError(409, 'rules are frozen after launch: create a new agent instead');
   const strategy = patch.strategy ?? a.strategy_text;
-  const comp = patch.strategy != null ? await compileStrategy(strategy, { llm }) : JSON.parse(a.compile_json) as CompileResult;
+  const old = JSON.parse(a.compile_json) as CompileResult;
+  const learning = patch.selfLearning ?? !!old.rules.learn;
+  const comp0 = patch.strategy != null ? await compileStrategy(strategy, { llm }) : old;
+  const plain = comp0.rules.learn ? finalize(comp0.engine, strategy, (({ learn: _l, ...r }) => r)(comp0.rules), comp0.unsupported, comp0.defaults) : comp0;
+  const comp = learning ? learningCompile(plain, strategy) : plain;
   db.prepare(`UPDATE agents SET strategy_text = ?, compile_json = ?, name = ?, ticker = ?, description = ?, image_url = ?, mode = ?, updated_at = ? WHERE id = ?`)
     .run(strategy, JSON.stringify(comp), patch.name ?? a.name, (patch.ticker ?? a.ticker).toUpperCase(), patch.description ?? a.description,
       patch.imageUrl ?? a.image_url, patch.mode ?? a.mode, Date.now(), a.id);
+  markLearning(db, a.id, !!comp.rules.learn);
   return getAgent(db, a.id)!;
 }
 
@@ -132,7 +150,9 @@ export async function launchAgent(db: DB, id: string, publicBaseUrl: string): Pr
       .run(JSON.stringify(launch), Date.now(), Date.now(), a.id);
     logDecision(db, a.id, 'wait', a.mode === 'private'
       ? 'Agent started: rules are on-chain and cannot be changed. It trades the SOL in your wallet.'
-      : 'Agent launched: rules are on-chain and cannot be changed. Waiting for the starting bank.', { tx: launch.agentSig });
+      : comp.rules.learn
+        ? 'Agent launched: rules and self-learning ranges are onchain. Only the agent tunes itself, inside those ranges. Waiting for the starting bank.'
+        : 'Agent launched: rules are on-chain and cannot be changed. Waiting for the starting bank.', { tx: launch.agentSig });
   } catch (e) {
     db.prepare("UPDATE agents SET status = 'failed', error = ?, updated_at = ? WHERE id = ?").run(String((e as Error).message).slice(0, 500), Date.now(), a.id);
     throw new HttpError(502, `launch failed: ${String((e as Error).message).slice(0, 300)}`);
@@ -161,10 +181,15 @@ export function agentView(db: DB, a: AgentRow, vis: Visible = NONE) {
     stoppedAt: a.stopped_at,
   } : undefined;
   const x = vis.launchFromX && a.source === 'x' ? { authorHandle: a.x_author_handle, authorId: a.x_author_id, tweetId: a.x_tweet_id, tweetUrl: a.x_tweet_id ? `https://x.com/${a.x_author_handle ?? 'i'}/status/${a.x_tweet_id}` : null, claimed: !!a.owner_user_id } : undefined;
+  // self-learning: the version it trades by now (1 = the creator's rules); history at /v1/agents/:id/learning
+  const av = vis.selfLearning && comp.rules.learn ? activeVersion(a.id) : null;
+  const learning = vis.selfLearning && comp.rules.learn ? {
+    enabled: true, version: av?.version ?? 1, rulesHash: av?.hash ?? comp.onchain.rulesHash, rules: av?.rules ?? comp.rules, understood: av ? describeRules(av.rules) : comp.understood,
+  } : undefined;
   return {
     id: a.id, status: a.status, runState: a.run_state, name: a.name, ticker: a.ticker, description: a.description, imageUrl: a.image_url,
     mode: a.mode, creatorWallet: a.creator_wallet, createdAt: a.created_at, launchedAt: a.launched_at, error: a.error,
-    ...(fork ? { fork } : {}), ...(priv ? { private: priv } : {}), ...(x ? { x } : {}), ...(official ? { official } : {}),
+    ...(fork ? { fork } : {}), ...(learning ? { learning } : {}), ...(priv ? { private: priv } : {}), ...(x ? { x } : {}), ...(official ? { official } : {}),
     strategy: a.strategy_text,
     understood: comp.understood, notExecutable: comp.unsupported, defaults: comp.defaults, rules: comp.rules, parser: comp.engine,
     economics: { platformFeeBps: a.platform_fee_bps, profitShareBps: a.profit_bps, feeSplit: split,

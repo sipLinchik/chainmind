@@ -52,7 +52,7 @@ export const SettingsSchema = z.object({
   // launchFeeLamports: paid by the creator at launch to the platform executor (coin + agent accounts rent and fees)
   agents: z.object({ minStartBankLamports: z.number().int().min(0), launchFeeLamports: z.number().int().min(0).max(1_000_000_000) }).strict(),
   tiers: z.array(TierSchema).min(1).max(6),
-  hiddenFeatures: z.object({ launchFromX: Feature, forkRoyalties: Feature, privateAgents: Feature, chainmindTrader: Feature, proofOfMind: Feature }).strict(),
+  hiddenFeatures: z.object({ launchFromX: Feature, forkRoyalties: Feature, privateAgents: Feature, chainmindTrader: Feature, proofOfMind: Feature, hiveMemory: Feature, selfLearning: Feature }).strict(),
   /** Proof of Mind: decisions are committed onchain as one Merkle root per agent every this many minutes */
   proofOfMind: z.object({ batchMinutes: z.number().int().min(1).max(1440) }).strict(),
   /** $CHAINMIND trader: starts trading once its bank holds at least this much */
@@ -132,7 +132,7 @@ export const DEFAULT_SETTINGS: Settings = {
     { id: 'holder', name: 'Holder', minUsd: 100, copyAgents: 5, platformFeeBps: 500, copyFeeBps: 25, privateAgents: 3 },
     { id: 'pro', name: 'Pro', minUsd: 1000, copyAgents: null, platformFeeBps: 200, copyFeeBps: 0, privateAgents: null },
   ],
-  hiddenFeatures: { launchFromX: 'off', forkRoyalties: 'off', privateAgents: 'off', chainmindTrader: 'off', proofOfMind: 'off' },
+  hiddenFeatures: { launchFromX: 'off', forkRoyalties: 'off', privateAgents: 'off', chainmindTrader: 'off', proofOfMind: 'off', hiveMemory: 'off', selfLearning: 'off' },
   proofOfMind: { batchMinutes: 10 },
   chainmindTrader: { minBankLamports: 100_000_000 },
   forkRoyaltyBps: 1000,
@@ -201,6 +201,8 @@ export function audit(db: DB, actor: string, action: string, details: unknown = 
  */
 export function syncOfficialVisibility(db: DB, s: Settings = getSettings(db)) {
   db.prepare('UPDATE agents SET hidden = ? WHERE official = 1').run(s.hiddenFeatures.chainmindTrader === 'on' ? 0 : 1);
+  // self-learning agents: same rule (their page, rules and version log reveal the update)
+  db.prepare('UPDATE agents SET hidden = ? WHERE learning = 1').run(s.hiddenFeatures.selfLearning === 'on' ? 0 : 1);
 }
 
 export function featureVisible(s: Settings, f: keyof Settings['hiddenFeatures'], isAdmin: boolean): boolean {

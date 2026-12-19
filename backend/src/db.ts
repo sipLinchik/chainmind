@@ -215,6 +215,29 @@ const MIGRATIONS = [
   )`,
   'CREATE INDEX IF NOT EXISTS pom_commits_agent ON pom_commits(agent_id, id)',
   'CREATE INDEX IF NOT EXISTS decisions_pom ON decisions(agent_id, pom_commit)',
+  // hidden update "Hive Memory": marked wallets (rug creators), written onchain as a memo hash chain; coins already checked
+  `CREATE TABLE IF NOT EXISTS hive_marks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    wallet TEXT NOT NULL, kind TEXT NOT NULL, mint TEXT, symbol TEXT, rule TEXT NOT NULL,
+    reason TEXT NOT NULL, facts_json TEXT NOT NULL, proof_tx TEXT, source TEXT NOT NULL,
+    seq INTEGER, prev TEXT, doc TEXT, entry TEXT,
+    status TEXT NOT NULL,
+    memo_tx TEXT, ts INTEGER NOT NULL, confirmed_at INTEGER, error TEXT,
+    UNIQUE (wallet, kind, mint)
+  )`,
+  'CREATE INDEX IF NOT EXISTS hive_marks_wallet ON hive_marks(wallet)',
+  'CREATE TABLE IF NOT EXISTS hive_checked (mint TEXT PRIMARY KEY, at INTEGER NOT NULL, verdict TEXT NOT NULL, note TEXT)',
+  // hidden update "Self-learning traders": versions of the rules (1 = creator's), each written onchain as a memo chained by prev
+  `CREATE TABLE IF NOT EXISTS learn_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, version INTEGER NOT NULL,
+    rules_json TEXT NOT NULL, rules_hash TEXT NOT NULL, changes_json TEXT NOT NULL, why TEXT NOT NULL, explain TEXT, stats_json TEXT NOT NULL,
+    prev TEXT, doc TEXT, entry TEXT, status TEXT NOT NULL, memo_tx TEXT, ts INTEGER NOT NULL, confirmed_at INTEGER, error TEXT,
+    UNIQUE (agent_id, version)
+  )`,
+  'CREATE INDEX IF NOT EXISTS learn_versions_agent ON learn_versions(agent_id, version)',
+  'CREATE TABLE IF NOT EXISTS learn_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, ts INTEGER NOT NULL, trades INTEGER NOT NULL, note TEXT NOT NULL, stats_json TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS learn_reviews_agent ON learn_reviews(agent_id, id)',
+  'ALTER TABLE agents ADD COLUMN learning INTEGER NOT NULL DEFAULT 0',
 ];
 
 export function openDb(path: string): DB {
@@ -240,6 +263,8 @@ export interface AgentRow {
   source: string; x_author_id: string | null; x_author_handle: string | null; x_tweet_id: string | null;
   /** 1 = the official $CHAINMIND trader */
   official: number;
+  /** self-learning trader (hidden update): rules carry the learn block */
+  learning: number;
 }
 
 export function getAgent(db: DB, id: string): AgentRow | undefined {

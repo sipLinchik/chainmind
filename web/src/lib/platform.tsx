@@ -5,7 +5,7 @@ import { GITHUB_URL, PROGRAM_ID, VERIFIED_URL, X_URL_FALLBACK } from "../data";
 
 export interface Platform {
   xUrl: string | null; cluster: string; execution: string; auth: string; admin: boolean;
-  features: { launchFromX?: boolean; forkRoyalties?: boolean; privateAgents?: boolean; chainmindTrader?: boolean; proofOfMind?: boolean };
+  features: { launchFromX?: boolean; forkRoyalties?: boolean; privateAgents?: boolean; chainmindTrader?: boolean; proofOfMind?: boolean; hiveMemory?: boolean; selfLearning?: boolean };
   /** hidden update "$CHAINMIND trader": the official agent (only while visible) */
   chainmindTrader?: { id: string | null; name: string; ticker: string; depositAddress: string; bank: string; agentAccount: string; ca: string; minBankLamports?: number } | null;
   economics: {

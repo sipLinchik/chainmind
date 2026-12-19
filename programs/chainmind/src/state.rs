@@ -69,6 +69,12 @@ pub const MODE_PRIVATE: u8 = 2;
 /// high-water mark that SettleProfit sends to the $CHAINMIND buyback pool (see `platform_buyback_pool`).
 pub const FLAG_COIN_TRADER: u8 = 1;
 pub const MODE_BYTE_COIN_TRADER: u8 = 0x10;
+/// Wins burn: an agent with its own coin whose profit above the high-water mark also feeds the $CHAINMIND
+/// buyback pool. Set at CreateAgent by bit 0x20 of the mode byte; the share (`wins_bps`, u16) is written once
+/// right after the rules (account offset AGENT_HEADER_LEN + rules_len), outside the rules hash, never rewritten.
+pub const FLAG_WINS_BURN: u8 = 2;
+pub const MODE_BYTE_WINS_BURN: u8 = 0x20;
+pub const WINS_BPS_LEN: usize = 2;
 pub const MINT_IS_INITIALIZED: usize = 45;
 
 #[inline(always)]

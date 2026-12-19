@@ -23,6 +23,11 @@ account; byte 7 is 0 for every other agent). One coin can have several traders. 
 (not a token account, not WSOL). The reward pool of a coin trader buys back and burns that coin (or pays its holders)
 exactly like a coin agent. Its `platform_fee_bps` is a share of profit: `profit_bps + platform_fee_bps ≤ 100%`.
 
+**Wins burn** (agents with their own coin, burn or holders mode): bit `0x20` of the mode byte, stored as flag 2 in byte 7.
+`CreateAgent` then carries `wins_bps` (u16) right after the rules; it is written once at offset `304 + rules_len` of the
+agent account (outside the rules hash, never rewritten). `profit_bps + wins_bps ≤ 100%`, `wins_bps > 0`, not together
+with the coin-trader flag, not for private agents. Agents created without the bit keep the old layout byte for byte.
+
 ## Guarantees
 
 * **Rules cannot change.** `CreateAgent` writes the header and rules once. No instruction writes them again; there is no
@@ -34,7 +39,7 @@ exactly like a coin agent. Its `platform_fee_bps` is a share of profit: `profit_
     account of the PDA loses balance, no delegate or close authority can be planted, the PDA stays a plain system account.
   * `SettleProfit` (permissionless): `profit_bps` of the profit above the high-water mark goes from the bank to the reward
     pool. Deposits raise the mark, so they are never counted as profit; recovering a loss pays nothing. For coin traders
-    `platform_fee_bps` of the same profit goes to the $CHAINMIND buyback pool: the reward pool of the agent whose id is
+    `platform_fee_bps`, for wins-burn agents `wins_bps` of the same profit goes to the $CHAINMIND buyback pool: the reward pool of the agent whose id is
     the $CHAINMIND mint (`PLATFORM_TOKEN_MINT`). The program derives that address itself, a caller cannot redirect it.
   * `PayoutHolders`: SOL from the reward pool to holders of the agent coin, each payment ≤ pool × holder balance / supply.
   * `Burn` (permissionless): agent coins bought back into the reward pool are burned.

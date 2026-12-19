@@ -7,7 +7,8 @@
 //!   - `Swap` through a whitelisted DEX program (Jupiter v6, pump.fun, PumpSwap) with
 //!     balance checks before/after the CPI (spent <= amount_in, received >= min_out, no other
 //!     account of the authority loses funds);
-//!   - `SettleProfit` (vault -> reward, only profit above the high-water mark, fixed bps);
+//!   - `SettleProfit` (vault -> reward, only profit above the high-water mark, fixed bps; for coin
+//!     traders also a fixed bps share to the $CHAINMIND buyback pool, an address derived in the program);
 //!   - `PayoutHolders` (reward -> holders of the agent coin, each capped by its pro-rata share);
 //!   - `Burn` (agent coin bought back into the reward pool is burned).
 //!   - `PayGas` (vault -> the config executor, at most `MAX_GAS_PER_TX` lamports, only as the single
@@ -43,6 +44,9 @@ pub const BPF_UPGRADEABLE_LOADER: Address = Address::from_str_const("BPFLoaderUp
 pub const JUPITER_V6: Address = Address::from_str_const("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4");
 pub const PUMP: Address = Address::from_str_const("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 pub const PUMP_AMM: Address = Address::from_str_const("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
+/// $CHAINMIND mint. The platform share of coin-trader profit goes to the reward pool of the agent whose id
+/// is this mint (the $CHAINMIND trader: burn mode, its pool only buys back and burns $CHAINMIND).
+pub const PLATFORM_TOKEN_MINT: Address = Address::from_str_const("A3NcMiNvYR5JUz64J1WBhLFYS59roh7cS9zhyTttpump");
 
 // ---------------------------------------------------------------- errors
 #[repr(u32)]
@@ -189,6 +193,8 @@ struct Agent {
     max_trade_lamports: u64,
     max_trade_bps: u16,
     profit_bps: u16,
+    platform_fee_bps: u16,
+    flags: u8,
 }
 
 fn load_agent(program_id: &Address, agent: &AccountView) -> Result<Agent, ProgramError> {
@@ -204,6 +210,8 @@ fn load_agent(program_id: &Address, agent: &AccountView) -> Result<Agent, Progra
         max_trade_lamports: rd_u64(&d, A_MAX_TRADE_LAMPORTS),
         max_trade_bps: rd_u16(&d, A_MAX_TRADE_BPS),
         profit_bps: rd_u16(&d, A_PROFIT_BPS),
+        platform_fee_bps: rd_u16(&d, A_PLATFORM_FEE_BPS),
+        flags: d[A_FLAGS],
     })
 }
 
@@ -325,7 +333,10 @@ fn create_agent(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> 
 
     const FIXED: usize = 1 + 2 + 2 + 2 + 8 + 32 + 32 + 2;
     req!(data.len() >= FIXED, CmError::InvalidInstruction);
-    let mode = data[0];
+    let mode_byte = data[0];
+    let coin_trader = mode_byte & MODE_BYTE_COIN_TRADER != 0;
+    req!(mode_byte & !(MODE_BYTE_COIN_TRADER | 0x0F) == 0, CmError::BadMode);
+    let mode = mode_byte & 0x0F;
     let max_trade_bps = rd_u16(data, 1);
     let profit_bps = rd_u16(data, 3);
     let platform_fee_bps = rd_u16(data, 5);
@@ -337,6 +348,24 @@ fn create_agent(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> 
     req!(mode <= MODE_PRIVATE, CmError::BadMode);
     req!(max_trade_bps <= 10_000 && profit_bps <= 10_000 && platform_fee_bps <= 10_000, CmError::BadParams);
     req!(rules_len > 0 && rules_len <= MAX_RULES_LEN && rules.len() == rules_len, CmError::BadRules);
+    // Coin trader: the coin is an existing initialized mint (account 9), not WSOL; the owner share and the
+    // platform share of profit together never exceed the profit.
+    let coin = if coin_trader {
+        req!(mode == MODE_BURN || mode == MODE_HOLDERS, CmError::BadMode);
+        req!(profit_bps as u32 + platform_fee_bps as u32 <= 10_000, CmError::BadParams);
+        let coin = acc(accounts, 9)?;
+        req!(is_token_program(&coin.owner()) && coin.address() != &WSOL_MINT, CmError::BadParams);
+        {
+            let d = coin.try_borrow()?;
+            // a mint: 82 bytes (Token) or Token-2022 with extensions (account type byte 165 = 1 = Mint);
+            // a token account (165 bytes, or type 2) is not a coin
+            let is_mint = d.len() == MINT_LEN || (d.len() > TOKEN_ACCOUNT_LEN && d[TOKEN_ACCOUNT_LEN] == 1);
+            req!(is_mint && d[MINT_IS_INITIALIZED] == 1, CmError::BadParams);
+        }
+        Some(*coin.address())
+    } else {
+        None
+    };
 
     let (agent_addr, bump) = Address::find_program_address(&[SEED_AGENT, id.address().as_ref()], program_id);
     req!(agent.address() == &agent_addr, CmError::BadPda);
@@ -374,7 +403,10 @@ fn create_agent(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> 
     d[A_REWARD_BUMP] = reward_bump;
     d[A_ID..A_ID + 32].copy_from_slice(id.address().as_ref());
     d[A_CREATOR..A_CREATOR + 32].copy_from_slice(creator.address().as_ref());
-    if mode != MODE_PRIVATE {
+    if let Some(coin) = coin {
+        d[A_FLAGS] = FLAG_COIN_TRADER;
+        d[A_MINT..A_MINT + 32].copy_from_slice(coin.as_ref());
+    } else if mode != MODE_PRIVATE {
         d[A_MINT..A_MINT + 32].copy_from_slice(id.address().as_ref());
     }
     d[A_PARENT..A_PARENT + 32].copy_from_slice(parent);
@@ -629,7 +661,8 @@ fn swap(program_id: &Address, accounts: &[AccountView], data: &[u8]) -> ProgramR
 /// SettleProfit (permissionless). If bank > high-water mark, `profit_bps` of the profit moves
 /// from the vault to the reward pool, and the mark is raised. Recovering losses pays nothing.
 /// Accounts: 0 agent [w], 1 vault [w], 2 vault WSOL account (or any vault-owned WSOL account;
-/// pass the system program if none), 3 reward [w], 4 system.
+/// pass the system program if none), 3 reward [w], 4 system,
+/// 5 $CHAINMIND buyback pool [w] (coin traders only: `platform_fee_bps` of the same profit goes there).
 fn settle_profit(program_id: &Address, accounts: &[AccountView]) -> ProgramResult {
     let mut agent = acc(accounts, 0)?;
     let vault = acc(accounts, 1)?;
@@ -649,17 +682,35 @@ fn settle_profit(program_id: &Address, accounts: &[AccountView]) -> ProgramResul
     let hwm = rd_u64(&agent.try_borrow()?, A_HWM);
     req!(bank > hwm, CmError::NothingToDo);
     let share = ((bank - hwm) as u128 * a.profit_bps as u128 / 10_000) as u64;
+    let coin_trader = a.flags & FLAG_COIN_TRADER != 0;
+    let platform_share = if coin_trader { ((bank - hwm) as u128 * a.platform_fee_bps as u128 / 10_000) as u64 } else { 0 };
+    let total = share.checked_add(platform_share).ok_or(CmError::Math)?;
+    let bump_b = [a.vault_bump];
+    let seeds = [Seed::from(SEED_VAULT), Seed::from(agent.address().as_ref()), Seed::from(&bump_b)];
+    if total > 0 {
+        req!(total <= free_lamports(&vault, rent0), CmError::InsufficientNative);
+    }
     if share > 0 {
-        req!(share <= free_lamports(&vault, rent0), CmError::InsufficientNative);
-        let bump_b = [a.vault_bump];
-        let seeds = [Seed::from(SEED_VAULT), Seed::from(agent.address().as_ref()), Seed::from(&bump_b)];
         Transfer { from: &vault, to: &reward, lamports: share }.invoke_signed(&[Signer::from(&seeds)])?;
     }
+    if coin_trader {
+        let pool = acc(accounts, 5)?;
+        req!(pool.address() == &platform_buyback_pool(program_id), CmError::BadPda);
+        if platform_share > 0 {
+            Transfer { from: &vault, to: &pool, lamports: platform_share }.invoke_signed(&[Signer::from(&seeds)])?;
+        }
+    }
     let mut d = agent.try_borrow_mut()?;
-    wr_u64(&mut d, A_HWM, bank - share);
-    let ps = rd_u64(&d, A_PROFIT_SHARED).checked_add(share).ok_or(CmError::Math)?;
+    wr_u64(&mut d, A_HWM, bank - total);
+    let ps = rd_u64(&d, A_PROFIT_SHARED).checked_add(total).ok_or(CmError::Math)?;
     wr_u64(&mut d, A_PROFIT_SHARED, ps);
     Ok(())
+}
+
+/// Reward pool of the agent whose id is the $CHAINMIND mint (the $CHAINMIND trader, burn mode).
+fn platform_buyback_pool(program_id: &Address) -> Address {
+    let (agent, _) = Address::find_program_address(&[SEED_AGENT, PLATFORM_TOKEN_MINT.as_ref()], program_id);
+    Address::find_program_address(&[SEED_REWARD, agent.as_ref()], program_id).0
 }
 
 // ---------------------------------------------------------------- holders mode

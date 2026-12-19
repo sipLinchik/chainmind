@@ -32,6 +32,8 @@ pub const A_BUMP: usize = 3;
 pub const A_VAULT_BUMP: usize = 4;
 pub const A_INBOX_BUMP: usize = 5;
 pub const A_REWARD_BUMP: usize = 6;
+/// Agent flags (byte 7 was padding: 0 for every agent created before the flag existed).
+pub const A_FLAGS: usize = 7;
 pub const A_ID: usize = 8;
 pub const A_CREATOR: usize = 40;
 pub const A_MINT: usize = 72;
@@ -60,6 +62,14 @@ pub const MAX_RULES_LEN: usize = 1600;
 pub const MODE_BURN: u8 = 0;
 pub const MODE_HOLDERS: u8 = 1;
 pub const MODE_PRIVATE: u8 = 2;
+
+/// Coin trader: an agent for an existing coin (any SPL / Token-2022 mint), the agent id is a random key
+/// and the coin mint is passed separately, so one coin can have several traders. Set at CreateAgent by
+/// bit 0x10 of the mode byte. `platform_fee_bps` of such an agent is a share of its profit above the
+/// high-water mark that SettleProfit sends to the $CHAINMIND buyback pool (see `platform_buyback_pool`).
+pub const FLAG_COIN_TRADER: u8 = 1;
+pub const MODE_BYTE_COIN_TRADER: u8 = 0x10;
+pub const MINT_IS_INITIALIZED: usize = 45;
 
 #[inline(always)]
 pub fn rd_u64(d: &[u8], o: usize) -> u64 {

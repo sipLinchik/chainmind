@@ -17,6 +17,12 @@ dependencies besides `pinocchio` and `pinocchio-system`.
 
 `id` is the agent coin mint (or a random key for agents without a coin).
 
+**Coin traders** (agents for a coin that already exists, any SPL or Token-2022 mint): `id` is a random key and the coin
+mint is passed to `CreateAgent` as account 9 (bit `0x10` of the mode byte, stored as flag 1 in byte 7 of the agent
+account; byte 7 is 0 for every other agent). One coin can have several traders. The mint must be an initialized mint
+(not a token account, not WSOL). The reward pool of a coin trader buys back and burns that coin (or pays its holders)
+exactly like a coin agent. Its `platform_fee_bps` is a share of profit: `profit_bps + platform_fee_bps ≤ 100%`.
+
 ## Guarantees
 
 * **Rules cannot change.** `CreateAgent` writes the header and rules once. No instruction writes them again; there is no
@@ -27,7 +33,9 @@ dependencies besides `pinocchio` and `pinocchio-system`.
     bank spent ≤ `amount_in` (and ≤ the trade cap written in the rules), tokens received ≥ `min_out`, no other token
     account of the PDA loses balance, no delegate or close authority can be planted, the PDA stays a plain system account.
   * `SettleProfit` (permissionless): `profit_bps` of the profit above the high-water mark goes from the bank to the reward
-    pool. Deposits raise the mark, so they are never counted as profit; recovering a loss pays nothing.
+    pool. Deposits raise the mark, so they are never counted as profit; recovering a loss pays nothing. For coin traders
+    `platform_fee_bps` of the same profit goes to the $CHAINMIND buyback pool: the reward pool of the agent whose id is
+    the $CHAINMIND mint (`PLATFORM_TOKEN_MINT`). The program derives that address itself, a caller cannot redirect it.
   * `PayoutHolders`: SOL from the reward pool to holders of the agent coin, each payment ≤ pool × holder balance / supply.
   * `Burn` (permissionless): agent coins bought back into the reward pool are burned.
   * `PayGas`: the network fee of an agent trade, from the bank to the executor key stored in the config, at most

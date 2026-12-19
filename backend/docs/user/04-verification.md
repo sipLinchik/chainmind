@@ -15,8 +15,8 @@ Chainmind is checkable end to end: the program is open source, the deployed bina
 | Network | Solana mainnet |
 | Source code | [github.com/sipLinchik/chainmind](https://github.com/sipLinchik/chainmind) |
 | Verified build | [OtterSec status](https://verify.osec.io/status/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk) |
-| Build hash | `1d70b0180f34dec7851b00cde7b7a4a3a29bd756805a2658662f90a71f6a94c9` |
-| Built from commit | [`de1c324`](https://github.com/sipLinchik/chainmind/commit/de1c324a36808a2b165bf24c2021c8c9ab59501b) |
+| Build hash | `5e9aeb8ab438b0a7d9fc3a2f3467dde9de467dcd0d360aa7f1368dc932e7a43c` |
+| Built from commit | [`01e4765`](https://github.com/sipLinchik/chainmind/commit/01e476540e63afcb5b5c78cf1ce80f966e6f9a31) |
 
 Also on [Solana Explorer](https://explorer.solana.com/address/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk) and [Solana FM](https://solana.fm/address/CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk).
 
@@ -38,15 +38,15 @@ solana-verify get-program-hash -u mainnet-beta CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhP
 
 # 2. hash of the same program built from source
 git clone https://github.com/sipLinchik/chainmind && cd chainmind
-git checkout de1c324a36808a2b165bf24c2021c8c9ab59501b
-solana-verify build --library-name chainmind
+git checkout 01e476540e63afcb5b5c78cf1ce80f966e6f9a31
+solana-verify build --library-name chainmind --base-image solanafoundation/solana-verifiable-build:4.4.2
 solana-verify get-executable-hash target/deploy/chainmind.so
 ```
 
 Both commands print the same hash:
 
 ```
-1d70b0180f34dec7851b00cde7b7a4a3a29bd756805a2658662f90a71f6a94c9
+5e9aeb8ab438b0a7d9fc3a2f3467dde9de467dcd0d360aa7f1368dc932e7a43c
 ```
 
 Or let OtterSec run the build remotely and compare it with the chain:
@@ -55,7 +55,8 @@ Or let OtterSec run the build remotely and compare it with the chain:
 solana-verify verify-from-repo -u mainnet-beta --remote \
   --program-id CmEtYWGpzwwfqZw5WYwm1NrXuWibP5mhPuUYVLUyMFbk \
   --library-name chainmind \
-  --commit-hash de1c324a36808a2b165bf24c2021c8c9ab59501b \
+  --commit-hash 01e476540e63afcb5b5c78cf1ce80f966e6f9a31 \
+  --base-image solanafoundation/solana-verifiable-build:4.4.2 \
   https://github.com/sipLinchik/chainmind
 ```
 
